@@ -44,6 +44,9 @@ const COMMANDS = {
   clear: ['clear', 'clear all', 'saaf karo', 'mita do', 'sab hatao', 'reset', 'क्लियर', 'साफ करो', 'मिटा दो', 'सब हटाओ'],
 };
 
+/** Spoken command phrases by command name, for biasing a recogniser towards them. */
+export const COMMAND_WORDS = Object.freeze(COMMANDS);
+
 const WORDS = {
   customer: [
     'customer', 'costumer', 'kustomer', 'grahak', 'graahak', 'client', 'phone', 'mobile', 'number',

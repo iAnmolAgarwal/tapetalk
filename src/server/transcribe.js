@@ -1,4 +1,5 @@
 import { FIELDS, GARMENTS } from '../core/garments.js';
+import { COMMAND_WORDS } from '../core/parse.js';
 import { HttpError } from './validate.js';
 
 export const MAX_AUDIO = 2 * 1024 * 1024;
@@ -23,10 +24,15 @@ const ENGLISH_NUMBERS = [
 const BAD_CHARS = /[<>{}[\]\\]/;
 const usable = (term) => term.length <= 50 && term.split(/\s+/).length <= 5 && !BAD_CHARS.test(term);
 
+/** Keywords that start a statement, besides the field and garment names. */
+const KEYWORDS = { en: ['customer', 'delivery', 'note', 'whatsapp'], hi: ['customer', 'delivery', 'note', 'whatsapp', 'ग्राहक', 'डिलीवरी', 'नोट'] };
+
 /**
- * Measurement vocabulary used to bias the recogniser: field and garment words
- * from the parser's own tables, plus the number words a tailor says. Capped
- * at 100 terms because longer lists are billed at a higher minimum.
+ * Measurement vocabulary used to bias the recogniser, most important first,
+ * because the list is capped at 100 terms (longer lists are billed at a
+ * higher minimum): every field's and garment's own name, then the command
+ * words, then the number words a tailor says, then the other spoken forms
+ * from the parser's own tables.
  * @param {'en'|'hi'} lang
  * @returns {string[]}
  */
@@ -36,6 +42,13 @@ export function keyterms(lang) {
   const latin = (w) => /^[\x20-\x7e]+$/.test(w);
   const devanagari = (w) => /[ऀ-ॿ]/.test(w);
   const pick = lang === 'hi' ? (w) => latin(w) || devanagari(w) : latin;
+  for (const x of [...Object.values(FIELDS), ...Object.values(GARMENTS)]) {
+    add(lang === 'hi' ? [x.label.en.toLowerCase(), x.label.hi] : [x.label.en.toLowerCase()]);
+  }
+  for (const list of Object.values(COMMAND_WORDS)) {
+    add(lang === 'hi' ? [...list.filter(latin).slice(0, 1), ...list.filter(devanagari).slice(0, 1)] : list.filter(latin).slice(0, 3));
+  }
+  add(KEYWORDS[lang === 'hi' ? 'hi' : 'en']);
   add(ENGLISH_NUMBERS);
   for (const f of Object.values(FIELDS)) add(f.synonyms.filter(pick));
   for (const g of Object.values(GARMENTS)) add(g.synonyms.filter(pick));

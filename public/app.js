@@ -97,6 +97,8 @@ let line = null; // what the strip says: { kind, build, undoable }
 let guided = false; // following the examples one after another
 let thump = false; // the stamp lands on the next render
 let registerRows = [];
+// Everything heard for this card while speaking or typing; the card is rebuilt from it (see update).
+let session = null;
 
 const hi = () => lang === 'hi-IN';
 const T = () => (hi() ? TEXT.hi : TEXT.en);
@@ -198,37 +200,12 @@ function renderStrip() {
   if (typeof line.build === 'string') msg.textContent = line.build;
   else line.build(msg);
   t.dataset.kind = line.kind;
+  // The running transcript changes with every word; screen readers hear the messages, not each word.
+  t.setAttribute('aria-live', line.kind === 'heard' ? 'off' : 'polite');
   t.hidden = false;
+  if (line.kind === 'heard') msg.scrollTop = msg.scrollHeight;
   // Undo means one thing only: take back what was just heard.
   $('#undo-btn').hidden = !(line.undoable && card.history?.length);
-}
-
-// The heard sentence, with any words that were not understood marked in the warning colour.
-function quoteInto(node, text, leftover, nothing) {
-  const q = document.createElement('q');
-  if (nothing) {
-    q.className = 'is-lost';
-    q.textContent = text;
-  } else {
-    const lost = new Set((leftover || []).flatMap((w) => String(w).toLowerCase().split(/\s+/)));
-    for (const [i, word] of text.split(/(\s+)/).entries()) {
-      const key = word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-      if (i % 2 === 0 && key && lost.has(key)) {
-        const s = document.createElement('span');
-        s.className = 'lost';
-        s.textContent = word;
-        q.append(s);
-      } else q.append(word);
-    }
-  }
-  node.append(q);
-  if (nothing || leftover?.length) {
-    const m = document.createElement('span');
-    m.className = 'lost-mark';
-    m.textContent = '?';
-    m.setAttribute('aria-label', 'not understood');
-    node.append(m);
-  }
 }
 
 /* ---------- applying what was said ---------- */
@@ -258,6 +235,14 @@ function commit(next, { flash = true } = {}) {
 
 function apply(actions, opts = {}) {
   if (!actions.length) return;
+  if (session) {
+    // A tap while a transcript is running is placed at this point in it, so re-reading older
+    // words never overwrites it.
+    if (opts.previous) session.previous = opts.previous;
+    session.edits.push({ at: session.text?.length ?? 0, actions });
+    update();
+    return;
+  }
   let next = core.applyActions(card, actions, { previous: opts.previous ?? null });
   // A different phone number is a different person: drop a name that was not said with it.
   const was = digits(card.customer?.phone);
@@ -298,6 +283,7 @@ async function run(actions) {
 }
 
 function resetSession() {
+  session = null;
   saved = null; sentSig = null; known = null; earlier = null; confirmSig = null;
   closeFieldEdit(false);
   quiet();
@@ -306,24 +292,137 @@ function resetSession() {
 function handleText(text, { fromExample = false } = {}) {
   const clean = String(text || '').trim();
   if (!clean || !core) return busy;
+  addFinal(clean);
   guided = fromExample;
+  renderStrip();
+  return busy;
+}
+
+/* ---------- the running transcript ---------- */
+
+// Speech and typed sentences go into one transcript per card. On every change the whole text is
+// replayed into a card, so a pause never splits a measurement and a later statement wins.
+// Commands (save, send, read back, new customer) fire once, and only from committed words.
+
+function startSession() {
+  session ??= {
+    base: card, segments: [], tentative: '', edits: [], firedUpTo: 0,
+    previous: null, pendingNew: false, tried: new Set(), text: '', shown: null,
+  };
+  return session;
+}
+
+function addFinal(text) {
+  const clean = String(text || '').trim();
+  if (!clean || !core) return;
+  const s = startSession();
+  s.segments.push(clean);
+  s.tentative = '';
+  update();
+}
+
+function heardFinal(text) { guided = false; addFinal(text); }
+
+function heardInterim(text) {
+  if (!core) return;
+  const t = String(text || '').trim();
+  if (!session && !t) return;
+  const s = startSession();
+  if (s.tentative === t) return;
+  s.tentative = t;
+  if (t) guided = false;
+  update();
+}
+
+function update() {
+  const s = session;
+  if (!s || !core) return;
+  const { text, committedLength } = core.assemble(s.segments, s.tentative);
+  const r = core.replay(text, { previous: s.previous, base: s.base, edits: s.edits, now: new Date() });
+  s.text = text;
+  if (!s.pendingNew) {
+    const due = core.commandsToFire(r.commands, { committed: committedLength, firedUpTo: s.firedUpTo });
+    s.firedUpTo = due.firedUpTo;
+    if (due.newCard) s.pendingNew = true;
+    for (const c of due.fire) queueCommand(s, c);
+  }
+  lookForEarlier(s, r, committedLength);
+  commit(r.card);
+  showHeard(s, r, committedLength);
+}
+
+function queueCommand(s, c) {
   busy = busy.then(async () => {
-    const { actions = [], leftover = [] } = core.parseUtterance(clean, { garment: card.garment, filled: Object.keys(card.measurements || {}), now: new Date() });
-    const histBefore = card.history?.length ?? 0;
-    const nothing = !actions.length;
-    say(nothing || leftover.length ? 'lost' : 'heard', (n) => quoteInto(n, clean, leftover, nothing));
+    if (session !== s) return;
+    if (c.name === 'new') { nextCard(s, c); return; }
+    // Act on the card as it stood when the command was said.
+    card = c.card;
     try {
-      await run(actions);
+      if (c.name === 'save') await save();
+      else if (c.name === 'send') await send();
+      else if (c.name === 'readback') await readBack();
     } catch (err) {
       toast(err.message || 'Something went wrong', 'warn');
     }
-    // Undo is offered beside the sentence only when that sentence changed the card.
-    if (line && (line.kind === 'heard' || line.kind === 'lost')) {
-      line.undoable = (card.history?.length ?? 0) > histBefore && !actions.some((a) => isCmd(a, 'undo'));
-    }
-    renderStrip();
+    if (session === s) update();
   });
-  return busy;
+}
+
+// "New customer": the closed card stays saved or not as it was; the words after it start the next card.
+function nextCard(s, c) {
+  const next = core.afterNewCard(s, c.end);
+  const tentative = s.tentative;
+  resetSession();
+  card = core.emptyCard();
+  startSession();
+  Object.assign(session, { segments: next.segments, edits: next.edits, firedUpTo: next.firedUpTo, tentative });
+  update();
+}
+
+// "Same as last time": fetch the customer's last order for this garment once, then replay with it.
+function lookForEarlier(s, r, committedLength) {
+  if (s.previous) return;
+  const rep = r.commands.filter((c) => c.name === 'repeat' && c.start >= r.cardStart).at(-1);
+  if (!rep) return;
+  const phone = digits(rep.card.customer?.phone);
+  const garment = rep.card.garment || known?.orders?.[0]?.garment || '';
+  const ready = phone.length === 10 && Boolean(garment);
+  if (!ready && rep.end > committedLength) return;
+  const key = `${phone}|${garment}`;
+  if (s.tried.has(key)) return;
+  s.tried.add(key);
+  fetchPrevious(rep.card).then((prev) => {
+    if (prev && session === s) { s.previous = prev; update(); }
+  });
+}
+
+// The strip shows the whole transcript while there is one; a message stays until new words come.
+function showHeard(s, r, committedLength) {
+  if (!r.text) {
+    s.shown = '';
+    if (line?.kind === 'heard') quiet();
+    return;
+  }
+  if (s.shown === r.text && line?.kind !== 'heard') return;
+  s.shown = r.text;
+  line = { kind: 'heard', build: (n) => transcriptInto(n, r, committedLength), undoable: true };
+  renderStrip();
+}
+
+// Committed words in ink, words not understood marked, the tentative tail in pencil.
+function transcriptInto(node, r, committedLength) {
+  const text = r.text;
+  const flat = (a, b) => text.slice(a, b).replace(/\n/g, ' ');
+  const span = (cls, str) => { const e = document.createElement('span'); e.className = cls; e.textContent = str; return e; };
+  let pos = 0;
+  for (const l of r.leftover || []) {
+    if (l.end > committedLength || l.start < pos) continue;
+    node.append(flat(pos, l.start), span('tx-lost', flat(l.start, l.end)));
+    pos = l.end;
+  }
+  node.append(flat(pos, committedLength));
+  if (text.length > committedLength) node.append(span('tx-tail', flat(committedLength, text.length)));
+  if (micState === 'listening') node.append(span('tx-caret', ''));
 }
 
 /* ---------- commands ---------- */
@@ -436,12 +535,23 @@ async function lookupCustomer(force = false) {
     const c = await api(`/api/customers/${phone}`);
     if (seq !== lookupSeq) return;
     known = c;
-    if (!card.customer?.name && c.name) apply([{ type: 'customer', phone, name: c.name }], { flash: true });
+    if (session) knownName(c.name);
+    else if (!card.customer?.name && c.name) apply([{ type: 'customer', phone, name: c.name }], { flash: true });
   } catch {
     if (seq !== lookupSeq) return;
     known = { phone, name: '', orders: [] };
+    if (session) knownName('');
   }
   renderRepeat();
+}
+
+// While a transcript runs, the register's name for this phone sits underneath everything said,
+// so a name spoken with the number wins over it.
+function knownName(name) {
+  const before = session.edits.length;
+  session.edits = session.edits.filter((e) => !e.known);
+  if (name) session.edits.unshift({ at: 0, known: true, actions: [{ type: 'customer', name }] });
+  if (name || session.edits.length !== before) update();
 }
 
 /* ---------- editing a value in place, beside its line ---------- */
@@ -790,8 +900,12 @@ function setMic(state, detail) {
   $('#mic-label').textContent = btn.getAttribute('aria-pressed') === 'true' ? t.micStop : t.micStart;
   $('#mic-status').textContent = (state === 'error' ? null : detail) || t.mic[state] || '';
   btn.disabled = state === 'unsupported';
+  // Streaming failed and the browser cannot listen by itself: typing is what is left.
+  if (state === 'error' && !speechSupported) trayOpen = true;
   document.body.classList.toggle('no-speech', state === 'unsupported');
   if (core) renderTray();
+  // The caret at the end of the transcript shows only while listening.
+  if (core && line?.kind === 'heard') renderStrip();
 }
 
 function setLang(next) {
@@ -967,19 +1081,16 @@ function wire() {
 
 async function boot() {
   wire();
-  listener = createListener({
-    onInterim: (t) => { $('#interim').textContent = t; $('#mic-dock').classList.toggle('has-interim', Boolean(t)); },
-    onFinal: (t) => { $('#interim').textContent = ''; $('#mic-dock').classList.remove('has-interim'); handleText(t); },
-    onState: setMic,
-  });
-  if (!speechSupported) setMic('unsupported');
-
+  let cfg = null;
   try {
-    const [parse, cardMod, garments] = await Promise.all([
+    const [parse, cardMod, garments, sessionMod, transcript, c] = await Promise.all([
       import('/core/parse.js'), import('/core/card.js'), import('/core/garments.js'),
+      import('/core/session.js'), import('/core/transcript.js'),
+      api('/api/config').catch(() => null),
     ]);
+    cfg = c;
     core = {
-      parseUtterance: parse.parseUtterance,
+      bestTranscript: parse.bestTranscript,
       emptyCard: cardMod.emptyCard,
       applyActions: cardMod.applyActions,
       warnings: cardMod.warnings,
@@ -987,6 +1098,10 @@ async function boot() {
       receiptText: cardMod.receiptText,
       GARMENTS: garments.GARMENTS,
       FIELDS: garments.FIELDS,
+      replay: sessionMod.replay,
+      assemble: transcript.assemble,
+      commandsToFire: transcript.commandsToFire,
+      afterNewCard: transcript.afterNewCard,
     };
   } catch (err) {
     document.body.classList.add('core-missing');
@@ -994,10 +1109,18 @@ async function boot() {
     console.error(err);
     return;
   }
+  if (cfg?.shopName) config = cfg;
   card = core.emptyCard();
+  // The server streams speech when it has a key; otherwise the browser listens by itself.
+  listener = createListener({
+    onInterim: heardInterim,
+    onFinal: heardFinal,
+    onState: setMic,
+    onEngine: (name) => { $('#mic-dock').dataset.engine = name; },
+    pick: (alts) => core.bestTranscript(alts, { garment: card.garment, filled: Object.keys(card.measurements || {}) }),
+  }, { stream: cfg?.speech === 'elevenlabs' });
   setLang(lang);
   document.fonts?.ready.then(() => flat?.layout(true));
-  api('/api/config').then((c) => { if (c?.shopName) config = c; }).catch(() => {});
   if (location.hash === '#register') showView('register');
   document.body.classList.add('ready');
 }

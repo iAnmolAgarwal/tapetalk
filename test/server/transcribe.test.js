@@ -97,6 +97,21 @@ test('audio between 100 KB and 2 MB is accepted and forwarded with the expected 
   assert.ok(terms.includes('छाती'), 'Hindi field word in hi mode');
 });
 
+test('every field and garment name and the command words are in the key terms, in both languages', async () => {
+  const { FIELDS, GARMENTS } = await import('../../src/core/garments.js');
+  for (const lang of ['en', 'hi']) {
+    const terms = keyterms(lang);
+    assert.ok(terms.length <= 100);
+    for (const x of [...Object.values(FIELDS), ...Object.values(GARMENTS)]) {
+      assert.ok(terms.includes(x.label.en.toLowerCase()), `${lang}: ${x.id}`);
+      if (lang === 'hi') assert.ok(terms.includes(x.label.hi), `hi: ${x.label.hi}`);
+    }
+    assert.ok(terms.includes('inseam'), lang);
+    for (const w of ['save', 'send', 'new customer', 'same as last time', 'undo', 'read back', 'delivery', 'note']) assert.ok(terms.includes(w), `${lang}: ${w}`);
+    for (const w of ['forty', 'half', 'inch']) assert.ok(terms.includes(w), `${lang}: ${w}`);
+  }
+});
+
 test('english mode sends no Devanagari key terms', () => {
   assert.ok(keyterms('en').every((t) => /^[\x20-\x7e]+$/.test(t)));
   assert.ok(keyterms('hi').some((t) => /[ऀ-ॿ]/.test(t)));

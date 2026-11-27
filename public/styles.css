@@ -224,6 +224,20 @@ q.is-lost { color: var(--warn); }
   background: none; border: 0; font-weight: 600; font-size: 15px; color: var(--ink-2);
 }
 
+/* The running transcript of this card: ink for what was heard, pencil for words still being heard. */
+.strip[data-kind="heard"] .strip-msg {
+  display: block; max-height: calc(1.35em * 3); overflow-y: auto; overscroll-behavior: contain;
+  overflow-wrap: anywhere; scrollbar-width: none;
+}
+.strip[data-kind="heard"] .strip-msg::-webkit-scrollbar { display: none; }
+.tx-tail { color: var(--ink-3); }
+.tx-lost { text-decoration: underline dotted var(--warn); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.tx-caret {
+  display: inline-block; width: 3px; height: 1.1em; margin-left: 3px; vertical-align: -0.2em;
+  background: var(--tape); animation: caret 1s steps(1, end) infinite;
+}
+@keyframes caret { 50% { opacity: 0; } }
+
 /* A sentence to try: a pencilled line with a play button; tapping it says it. */
 .example {
   display: flex; align-items: center; gap: var(--s3); text-align: left;
@@ -729,6 +743,7 @@ q.is-lost { color: var(--warn); }
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
   .flash { animation: none !important; background-color: var(--tape-soft); }
   .dock[data-state="listening"] .mic { animation: none !important; box-shadow: 0 0 0 4px var(--tape-soft); }
+  .tx-caret { animation: none !important; }
 }
 
 @media print {

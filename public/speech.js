@@ -1,11 +1,32 @@
-// Speech in (continuous recognition) and speech out (reading the card back).
+// Speech in and speech out.
+//
+// Speech in has two engines behind one listener:
+//  - stream: microphone audio goes to the server's speech service over a socket opened with a
+//    single-use token from /api/speech-token (the key itself stays on the server);
+//  - browser: the browser's own SpeechRecognition.
+// Both report the same way: onInterim(text) replaces the tentative words, onFinal(text) commits
+// a stretch of speech. If streaming is not available or fails, the browser engine takes over.
+
+import { readRecognition, readStreamMessage, contextTail } from '/core/transcript.js';
+import { base64 } from '/core/pcm.js';
 
 const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 
 export const speechSupported = Boolean(Recognition);
+export const streamSupported = Boolean(
+  globalThis.WebSocket && globalThis.AudioWorkletNode && globalThis.navigator?.mediaDevices?.getUserMedia,
+);
 
-// States: idle, listening, paused, denied, nomic, unsupported, error
-export function createListener({ onInterim, onFinal, onState }) {
+const SAMPLE_RATE = 16000;
+const OPEN_TIMEOUT_MS = 8000;
+const FINAL_WAIT_MS = 2000;
+const STREAM_PAUSE_MS = 60_000;
+const STALL_BYTES = 160_000; // about four seconds of audio the socket could not send: the line has dropped // after a failure, the browser engine is used this long before streaming is tried again
+
+/* ---------- browser engine ---------- */
+
+// States: idle, starting, listening, paused, denied, nomic, error
+function createBrowserListener({ onInterim, onFinal, onState, pick }) {
   let rec = null;
   let wantOn = false;
   let paused = false;
@@ -16,32 +37,18 @@ export function createListener({ onInterim, onFinal, onState }) {
 
   const setState = (state, detail = '') => { lastState = state; onState?.(state, detail); };
 
-  if (!Recognition) {
-    setState('unsupported');
-    return { supported: false, start() {}, stop() {}, toggle() {}, setLang() {}, pause() {}, resume() {}, get on() { return false; } };
-  }
-
   function build() {
     const r = new Recognition();
     r.lang = lang;
     r.continuous = true;
     r.interimResults = true;
-    r.maxAlternatives = 1;
+    r.maxAlternatives = pick ? 3 : 1;
 
     r.onstart = () => setState('listening');
     r.onresult = (event) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        const text = res[0]?.transcript ?? '';
-        if (res.isFinal) {
-          const clean = text.trim();
-          if (clean) onFinal?.(clean);
-        } else {
-          interim += text;
-        }
-      }
-      onInterim?.(interim.trim());
+      const { finals, interim } = readRecognition(event.results, event.resultIndex, pick);
+      for (const text of finals) onFinal?.(text);
+      onInterim?.(interim);
     };
     r.onerror = (event) => {
       const code = event.error;
@@ -94,7 +101,6 @@ export function createListener({ onInterim, onFinal, onState }) {
   }
 
   return {
-    supported: true,
     get on() { return wantOn; },
     start() {
       wantOn = true;
@@ -109,7 +115,6 @@ export function createListener({ onInterim, onFinal, onState }) {
       halt();
       setState('idle');
     },
-    toggle() { if (wantOn) this.stop(); else this.start(); },
     setLang(next) {
       lang = next;
       if (wantOn && rec) {
@@ -117,7 +122,6 @@ export function createListener({ onInterim, onFinal, onState }) {
         try { rec.abort(); } catch { /* ignore */ }
       }
     },
-    // Used while the card is read aloud, so the mic does not hear the speaker.
     pause() {
       if (!wantOn) return;
       paused = true;
@@ -131,6 +135,340 @@ export function createListener({ onInterim, onFinal, onState }) {
     },
   };
 }
+
+/* ---------- stream engine ---------- */
+
+function createStreamListener({ onInterim, onFinal, onState, onFail }) {
+  let lang = 'en-IN';
+  let wantOn = false;
+  let paused = false;
+  let gen = 0;
+  let media = null;
+  let ctx = null;
+  let ws = null; // the live socket
+  let closing = null; // a socket finishing its last words after stop
+  let started = false;
+  let sentFirst = false;
+  let queue = [];
+  let lastPartial = '';
+  let heard = ''; // committed words so far, for previous_text on a new session
+  let reconnects = [];
+
+  const short = () => (lang.startsWith('hi') ? 'hi' : 'en');
+
+  async function fetchToken() {
+    const res = await fetch(`/api/speech-token?lang=${short()}`, { method: 'POST' });
+    if (!res.ok) {
+      const err = new Error(`speech token ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    const t = await res.json();
+    if (!t?.token || !t?.url) throw new Error('speech token missing');
+    return t;
+  }
+
+  async function openAudio() {
+    media = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    let source;
+    try {
+      ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
+      await ctx.audioWorklet.addModule('/pcm-worklet.js');
+      source = ctx.createMediaStreamSource(media);
+    } catch {
+      // Some browsers will not join a microphone to a 16 kHz context; the worklet resamples instead.
+      try { await ctx?.close(); } catch { /* ignore */ }
+      ctx = new AudioContext();
+      await ctx.audioWorklet.addModule('/pcm-worklet.js');
+      source = ctx.createMediaStreamSource(media);
+    }
+    const node = new AudioWorkletNode(ctx, 'pcm-tap');
+    node.port.onmessage = (e) => sendAudio(e.data);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    source.connect(node).connect(mute).connect(ctx.destination);
+    await ctx.resume().catch(() => {});
+  }
+
+  function stopAudio() {
+    for (const track of media?.getTracks() ?? []) track.stop();
+    media = null;
+    const c = ctx;
+    ctx = null;
+    c?.close().catch(() => {});
+  }
+
+  function sendChunk(sock, buf, commit = false) {
+    const msg = { message_type: 'input_audio_chunk', audio_base_64: base64(new Uint8Array(buf)), commit, sample_rate: SAMPLE_RATE };
+    if (!sentFirst) {
+      sentFirst = true;
+      const prev = contextTail(heard);
+      if (prev) msg.previous_text = prev;
+    }
+    try { sock.send(JSON.stringify(msg)); } catch { /* the close handler deals with it */ }
+  }
+
+  function sendAudio(buf) {
+    // While the card is read aloud, the service hears silence, so the socket stays open.
+    if (paused) new Int16Array(buf).fill(0);
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      if (ws.bufferedAmount > STALL_BYTES) { reconnect(); return; }
+      while (queue.length) sendChunk(ws, queue.shift());
+      sendChunk(ws, buf);
+    } else if (wantOn) {
+      queue.push(buf);
+      if (queue.length > 50) queue.shift();
+    }
+  }
+
+  // Words still tentative when a socket ends are kept: they were heard.
+  function keepPartial() {
+    const text = lastPartial;
+    lastPartial = '';
+    // Commit first, then clear: the words never leave the transcript in between.
+    if (text) commitText(text);
+    onInterim?.('');
+  }
+
+  function commitText(text) {
+    heard = `${heard} ${text}`.slice(-400);
+    onFinal?.(text);
+  }
+
+  function drop(sock) {
+    if (!sock) return;
+    sock.onmessage = null;
+    sock.onclose = null;
+    try { sock.close(); } catch { /* ignore */ }
+  }
+
+  function fail(reason) {
+    keepPartial();
+    const sock = ws;
+    ws = null;
+    drop(sock);
+    stopAudio();
+    queue = [];
+    if (!wantOn) return;
+    wantOn = false;
+    onFail?.(reason);
+  }
+
+  function onMessage(sock, event) {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch { return; }
+    const m = readStreamMessage(msg);
+    if (sock === closing) {
+      if (m.kind === 'committed' || m.kind === 'error') {
+        lastPartial = '';
+        if (m.text) commitText(m.text);
+        onInterim?.('');
+        closing = null;
+        drop(sock);
+      } else if (m.kind === 'partial') lastPartial = m.text;
+      return;
+    }
+    if (sock !== ws) return;
+    if (m.kind === 'started') {
+      started = true;
+      onState?.(paused ? 'paused' : 'listening');
+    } else if (m.kind === 'partial') {
+      lastPartial = m.text;
+      onInterim?.(m.text);
+    } else if (m.kind === 'committed') {
+      lastPartial = '';
+      if (m.text) commitText(m.text);
+      onInterim?.('');
+    } else if (m.kind === 'error') {
+      if (m.action === 'fallback') fail(m.error);
+      else if (m.action === 'reconnect') reconnect();
+    }
+  }
+
+  function openSocket(t, my) {
+    started = false;
+    sentFirst = false;
+    const sock = new WebSocket(`${t.url}&token=${encodeURIComponent(t.token)}`);
+    ws = sock;
+    const timer = setTimeout(() => { if (ws === sock && !started && my === gen) fail('timeout'); }, OPEN_TIMEOUT_MS);
+    sock.onopen = () => {
+      if (ws !== sock) return;
+      while (queue.length) sendChunk(sock, queue.shift());
+    };
+    sock.onmessage = (e) => onMessage(sock, e);
+    sock.onclose = () => {
+      clearTimeout(timer);
+      if (sock === closing) { closing = null; keepPartial(); return; }
+      if (ws !== sock) return;
+      ws = null;
+      if (!wantOn) return;
+      // Closed before it began: streaming is not working here. Closed later: the line dropped.
+      if (!started) fail('closed');
+      else reconnect();
+    };
+    sock.onerror = () => { /* onclose follows */ };
+  }
+
+  async function reconnect() {
+    keepPartial();
+    const old = ws;
+    ws = null;
+    drop(old);
+    if (!wantOn) return;
+    const now = Date.now();
+    reconnects = reconnects.filter((t) => now - t < 60_000);
+    reconnects.push(now);
+    if (reconnects.length > 3) { fail('unstable'); return; }
+    const my = ++gen;
+    try {
+      const t = await fetchToken();
+      if (my !== gen || !wantOn) return;
+      openSocket(t, my);
+    } catch (err) {
+      if (my === gen) fail(err.status === 429 ? 'busy' : 'offline');
+    }
+  }
+
+  async function begin() {
+    const my = ++gen;
+    onState?.('starting');
+    const token = fetchToken().then((t) => ({ t }), (err) => ({ err }));
+    try {
+      await openAudio();
+    } catch (err) {
+      stopAudio();
+      if (my !== gen) return;
+      wantOn = false;
+      if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') onState?.('denied');
+      else if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') onState?.('nomic');
+      else onFail?.('audio');
+      return;
+    }
+    if (my !== gen || !wantOn) { stopAudio(); return; }
+    const { t, err } = await token;
+    if (my !== gen || !wantOn) return;
+    if (err) { fail(err.status === 429 ? 'busy' : 'token'); return; }
+    openSocket(t, my);
+  }
+
+  function finish() {
+    gen += 1;
+    const sock = ws;
+    ws = null;
+    stopAudio();
+    queue = [];
+    if (sock && sock.readyState === WebSocket.OPEN && started) {
+      // Ask for the last words at once instead of waiting for the silence timer.
+      sendChunk(sock, new Int16Array(SAMPLE_RATE / 10).buffer, true);
+      closing = sock;
+      setTimeout(() => {
+        if (closing !== sock) return;
+        closing = null;
+        drop(sock);
+        keepPartial();
+      }, FINAL_WAIT_MS);
+    } else {
+      drop(sock);
+      keepPartial();
+    }
+  }
+
+  // A dropped connection can leave the socket looking open; the browser's own signal is quicker.
+  globalThis.addEventListener?.('offline', () => { if (wantOn && ws) reconnect(); });
+
+  return {
+    get on() { return wantOn; },
+    start() {
+      if (wantOn) return;
+      wantOn = true;
+      paused = false;
+      reconnects = [];
+      begin();
+    },
+    stop() {
+      wantOn = false;
+      paused = false;
+      finish();
+      onState?.('idle');
+    },
+    setLang(next) {
+      if (next === lang) return;
+      lang = next;
+      if (wantOn) { finish(); begin(); }
+    },
+    pause() {
+      if (!wantOn) return;
+      paused = true;
+      onState?.('paused');
+    },
+    resume() {
+      if (!wantOn || !paused) return;
+      paused = false;
+      onState?.(started ? 'listening' : 'starting');
+    },
+  };
+}
+
+/* ---------- one listener, either engine ---------- */
+
+/**
+ * @param {{ onInterim, onFinal, onState, onEngine?, pick? }} handlers
+ * @param {{ stream?: boolean }} opts stream: the server can stream speech (it has a key)
+ */
+export function createListener(handlers, { stream = false } = {}) {
+  const { onState, onEngine } = handlers;
+  const canStream = stream && streamSupported;
+  let blockedUntil = 0;
+  let lang = 'en-IN';
+  let engine = null;
+  let current = null;
+
+  const browser = speechSupported ? createBrowserListener(handlers) : null;
+  const streamer = canStream ? createStreamListener({ ...handlers, onFail: fallBack }) : null;
+
+  function use(name) {
+    engine = name;
+    current = name === 'stream' ? streamer : browser;
+    current?.setLang(lang);
+    onEngine?.(name);
+  }
+
+  function fallBack(reason) {
+    blockedUntil = Date.now() + STREAM_PAUSE_MS;
+    if (browser) {
+      use('browser');
+      browser.start();
+    } else {
+      onState?.('error', reason);
+    }
+  }
+
+  const supported = Boolean(browser || streamer);
+  if (!supported) onState?.('unsupported');
+
+  return {
+    supported,
+    get engine() { return engine; },
+    get on() { return Boolean(current?.on); },
+    start() {
+      if (!supported) return;
+      use(streamer && Date.now() >= blockedUntil ? 'stream' : (browser ? 'browser' : 'stream'));
+      current.start();
+    },
+    stop() { current?.stop(); },
+    toggle() { if (this.on) this.stop(); else this.start(); },
+    setLang(next) {
+      lang = next;
+      current?.setLang(next);
+    },
+    pause() { current?.pause(); },
+    resume() { current?.resume(); },
+  };
+}
+
+/* ---------- speech out ---------- */
 
 let voices = [];
 function loadVoices() {
