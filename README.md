@@ -14,7 +14,7 @@
 <p align="center">
   <b><a href="https://tapetalk.onrender.com">Live app</a></b> &nbsp;·&nbsp;
   <b><a href="VIDEO_URL">Demo video</a></b> &nbsp;·&nbsp;
-  <b><a href="docs/pitch-deck.pdf">Pitch deck (PDF)</a></b>
+  <b><a href="docs/pitch-deck.pdf">Pitch deck</a></b>
 </p>
 
 Tape Talk is a measurement card for India's neighbourhood tailors that fills itself as the tailor speaks. The tailor keeps both hands on the tape and says each measurement out loud, in English or Hindi, and the number lands on a drawing of the garment. The card is saved under the customer's phone number and goes to the customer on WhatsApp with the delivery date. It runs in the phone's web browser, with nothing to install and no account.
@@ -72,7 +72,7 @@ In Hindi, tap **हिंदी** and say `छाती 40 कमर 34 कं�
 <p align="center">
   <img src="docs/laptop-register.png" width="100%" alt="The Register: a list of saved cards, each with its number, the customer's name, the garment, the phone number and the delivery date, and a search box for phone or name">
 </p>
-<p align="center"><sub>The Register replaces the paper book: every card, newest first, searchable by phone number or name. The people in these screenshots are invented sample data.</sub></p>
+<p align="center"><sub>The Register replaces the paper book: every card, newest first, searchable by phone number or name.</sub></p>
 
 - six garments, each with its own drawing: shirt, kurta, pant, blouse, salwar and kameez
 - spoken entry in English and in Hindi, in Devanagari or in Latin letters, with inches or centimetres
@@ -134,7 +134,7 @@ flowchart LR
 | `.env.example` lists every environment variable | [`.env.example`](.env.example), each with a comment |
 | Own code written during the hackathon, well over 300 lines | About 6,600 lines of JavaScript, HTML and CSS in [`src/`](src) and [`public/`](public), plus about 2,000 lines of tests; no starter template and no npm packages |
 | Demo video | [Demo video](VIDEO_URL) |
-| Pitch deck | [docs/pitch-deck.pdf](docs/pitch-deck.pdf) |
+| Pitch deck | [Pitch deck](docs/pitch-deck.pdf) |
 | Live link | [Live app](https://tapetalk.onrender.com) |
 
 ## Quality
