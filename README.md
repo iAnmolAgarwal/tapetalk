@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/tests-290%20passing-4B5563" alt="290 tests pass">
   <img src="https://img.shields.io/badge/npm%20dependencies-0-111827" alt="No npm dependencies">
   <img src="https://img.shields.io/badge/starts%20with-docker%20compose%20up-2563EB" alt="Starts with docker compose up">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-9CA3AF" alt="License: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-all%20rights%20reserved-9CA3AF" alt="All rights reserved"></a>
 </p>
 
 <p align="center">
@@ -218,4 +218,4 @@ docs/         README images and the pitch deck
 
 ## Licence
 
-[MIT](LICENSE)
+All rights reserved. The code is public to be read and judged; it may not be copied or reused without written permission. See [LICENSE](LICENSE).

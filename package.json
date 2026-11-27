@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Voice-first measurement card for tailors",
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "private": true,
   "scripts": {
     "start": "node src/server/index.js",
