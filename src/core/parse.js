@@ -1,0 +1,575 @@
+/**
+ * One spoken utterance -> a list of card actions.
+ *
+ * The vocabulary is closed (garment parts, numbers, a few commands), so a
+ * word-by-word reader with a phrase lexicon is enough. Anything it does not
+ * understand is returned in `leftover` instead of breaking the rest.
+ */
+
+import { FIELDS, GARMENTS, resolveField } from './garments.js';
+import { tokenize, parseNumber, digitValue } from './numbers.js';
+import { parseDate, dayOfMonth } from './dates.js';
+
+// ---------------------------------------------------------------------------
+// Lexicon
+// ---------------------------------------------------------------------------
+
+const COMMANDS = {
+  save: ['save', 'save it', 'save card', 'saved', 'सेव'],
+  send: [
+    'send', 'send it', 'bhejo', 'bhej do', 'bhejiye', 'whatsapp', 'whats app', 'whatsapp bhejo', 'whatsapp karo',
+    'send on whatsapp', 'whatsapp par bhejo', 'whatsapp pe bhejo', 'भेजो', 'भेज दो', 'सेंड', 'व्हाट्सएप', 'व्हाट्सऐप',
+    'वॉट्सऐप', 'वाट्सएप', 'व्हाट्सएप भेजो', 'व्हाट्सएप पर भेजो',
+  ],
+  new: [
+    'new customer', 'naya customer', 'new card', 'naya card', 'next customer', 'agla customer', 'naya grahak',
+    'agla grahak', 'new order', 'naya order', 'नया कस्टमर', 'नया ग्राहक', 'नया कार्ड', 'अगला ग्राहक', 'अगला कस्टमर',
+  ],
+  repeat: [
+    'same as last time', 'same as last', 'same as before', 'same as previous', 'same as last order',
+    'last time jaisa', 'last time wala', 'pichhli baar jaisa', 'pichhli baar jaise', 'pichhli baar wala',
+    'pichhle baar jaisa', 'pichhli bar jaisa', 'pehle jaisa', 'pahle jaisa', 'pehle wala', 'purana naap',
+    'same measurement', 'same measurements', 'repeat', 'repeat order', 'पिछली बार जैसा', 'पिछली बार जैसे',
+    'पिछली बार वाला', 'पहले जैसा', 'पिछला वाला', 'रिपीट',
+  ],
+  undo: [
+    'undo', 'go back', 'cancel that', 'cancel last', 'remove last', 'pichhla hatao', 'last wala hatao',
+    'wapas lo', 'अनडू', 'पिछला हटाओ', 'वापस लो',
+  ],
+  readback: [
+    'read back', 'readback', 'read it back', 'read out', 'read card', 'read', 'padh ke sunao', 'padhkar sunao',
+    'padh kar sunao', 'sunao', 'suna do', 'पढ़ के सुनाओ', 'पढ़कर सुनाओ', 'पढ़ कर सुनाओ', 'सुनाओ', 'सुना दो', 'रीड बैक',
+  ],
+  clear: ['clear', 'clear all', 'saaf karo', 'mita do', 'sab hatao', 'reset', 'क्लियर', 'साफ करो', 'मिटा दो', 'सब हटाओ'],
+};
+
+const WORDS = {
+  customer: [
+    'customer', 'costumer', 'kustomer', 'grahak', 'graahak', 'client', 'phone', 'mobile', 'number',
+    'phone number', 'mobile number', 'contact', 'ग्राहक', 'कस्टमर', 'फोन', 'मोबाइल', 'नंबर', 'फोन नंबर',
+  ],
+  name: ['naam', 'name', 'नाम', 'naam hai', 'name is'],
+  delivery: [
+    'delivery', 'deliver', 'dilivery', 'delivary', 'delivery date', 'ready by', 'ready on', 'due', 'due date',
+    'date', 'डिलीवरी', 'डिलिवरी',
+  ],
+  note: ['note', 'notes', 'note karo', 'likho', 'likh lo', 'remark', 'नोट', 'लिखो'],
+  correction: [
+    'nahi', 'nahin', 'nai', 'no', 'not', 'galat', 'sorry', 'change', 'correction', 'actually', 'i mean',
+    'matlab', 'नहीं', 'नही', 'गलत', 'सॉरी', 'मतलब', 'चेंज',
+  ],
+  filler: [
+    'ka', 'ki', 'ke', 'ko', 'hai', 'he', 'hain', 'is', 'are', 'the', 'a', 'an', 'of', 'and', 'aur', 'ok', 'okay',
+    'theek', 'thik', 'theek hai', 'thik hai', 'ji', 'haan', 'han', 'hmm', 'um', 'uh', 'please', 'plz', 'bhai',
+    'bhaiya', 'ab', 'abhi', 'phir', 'fir', 'then', 'next', 'to', 'toh', 'so', 'se', 'mein', 'me', 'main', 'par',
+    'pe', 'by', 'on', 'at', 'tak', 'wala', 'wali', 'wale', 'naap', 'nap', 'size', 'measurement', 'measure',
+    'karo', 'kar', 'kar do', 'kar dijiye', 'kar lo', 'karna', 'kijiye', 'dijiye', 'rakho', 'hoga', 'chahiye',
+    'it', 'its', 'this', 'that', 'ye', 'yeh', 'set', 'mera', 'meri', 'hamara', 'uska', 'unka', 'for', 'with',
+    'का', 'की', 'के', 'को', 'है', 'हैं', 'और', 'ठीक', 'ठीक है', 'जी', 'हां', 'अब', 'फिर', 'तो', 'से', 'में', 'पे',
+    'पर', 'तक', 'वाला', 'वाली', 'वाले', 'नाप', 'माप', 'साइज', 'करो', 'कर', 'कर दो', 'कर लो', 'कीजिए', 'दीजिए',
+  ],
+};
+
+const UNITS = {
+  in: ['inch', 'inches', 'inchi', 'ench', 'inchs', 'इंच'],
+  cm: ['cm', 'cms', 'c m', 'centimeter', 'centimeters', 'centimetre', 'centimetres', 'sentimeter', 'सेंटीमीटर', 'सेमी'],
+};
+
+const ADJUST = {
+  1: [
+    'loose', 'looser', 'loosen', 'lose', 'loos', 'dheela', 'dhila', 'dheele', 'dheeli', 'dhilla', 'dhili',
+    'more', 'zyada', 'jyada', 'jada', 'increase', 'badhao', 'badha', 'badha do', 'extra', 'plus', 'longer', 'lamba',
+    'bigger', 'bada', 'ढीला', 'ढीली', 'ढीले', 'ज़्यादा', 'ज्यादा', 'बढ़ाओ', 'बढ़ा', 'बढ़ा दो', 'लंबा', 'बड़ा',
+  ],
+  [-1]: [
+    'tight', 'tighter', 'tite', 'tait', 'kasa', 'kas', 'kam', 'less', 'lesser', 'decrease', 'ghatao', 'ghata',
+    'ghata do', 'minus', 'shorter', 'short', 'chhota', 'smaller', 'टाइट', 'कसा', 'कम', 'घटाओ', 'घटा', 'घटा दो', 'छोटा',
+  ],
+};
+
+function buildLexicon() {
+  const byFirst = new Map();
+  const add = (phrase, entry) => {
+    const keys = tokenize(phrase).map((t) => t.key);
+    if (!keys.length) return;
+    const list = byFirst.get(keys[0]) ?? [];
+    if (!list.some((e) => e.keys.join(' ') === keys.join(' '))) list.push({ keys, entry });
+    byFirst.set(keys[0], list);
+  };
+  // Order matters only for identical phrases: the first one added wins.
+  for (const f of Object.values(FIELDS)) f.synonyms.forEach((s) => add(s, { kind: 'field', id: f.id }));
+  for (const g of Object.values(GARMENTS)) g.synonyms.forEach((s) => add(s, { kind: 'garment', id: g.id }));
+  for (const [name, list] of Object.entries(COMMANDS)) list.forEach((s) => add(s, { kind: 'command', name }));
+  for (const [unit, list] of Object.entries(UNITS)) list.forEach((s) => add(s, { kind: 'unit', unit }));
+  for (const [sign, list] of Object.entries(ADJUST)) list.forEach((s) => add(s, { kind: 'adjust', sign: Number(sign) }));
+  for (const [kind, list] of Object.entries(WORDS)) list.forEach((s) => add(s, { kind }));
+  for (const list of byFirst.values()) list.sort((a, b) => b.keys.length - a.keys.length);
+  return byFirst;
+}
+
+const LEXICON = buildLexicon();
+
+/** Longest lexicon phrase starting at i. */
+function matchPhrase(toks, i) {
+  const list = toks[i] && LEXICON.get(toks[i].key);
+  if (!list) return null;
+  for (const { keys, entry } of list) {
+    if (keys.every((k, n) => toks[i + n]?.key === k)) return { entry, next: i + keys.length };
+  }
+  return null;
+}
+
+function kindAt(toks, i) {
+  return matchPhrase(toks, i)?.entry.kind ?? null;
+}
+
+function skipKinds(toks, i, kinds) {
+  let k = i;
+  for (;;) {
+    const m = matchPhrase(toks, k);
+    if (!m || !kinds.includes(m.entry.kind)) return k;
+    k = m.next;
+  }
+}
+
+const skipFillers = (toks, i) => skipKinds(toks, i, ['filler']);
+
+// ---------------------------------------------------------------------------
+// Pieces of an utterance
+// ---------------------------------------------------------------------------
+
+/** Largest change in one go that reads as "loosen by", not as a new value. */
+const MAX_DELTA = { in: 6, cm: 15 };
+
+function unitAt(toks, i) {
+  const m = matchPhrase(toks, i);
+  if (m?.entry.kind === 'unit') return { unit: m.entry.unit, next: m.next };
+  // A bare "in" only counts as inches right after a number: "40in".
+  if (toks[i]?.norm === 'in' && !parseNumber(toks, i + 1)) return { unit: 'in', next: i + 1 };
+  return null;
+}
+
+function adjustAt(toks, i) {
+  const m = matchPhrase(toks, i);
+  return m?.entry.kind === 'adjust' ? { sign: m.entry.sign, next: m.next } : null;
+}
+
+function isSmallDelta(value, unit) {
+  return value > 0 && value <= MAX_DELTA[unit ?? 'in'];
+}
+
+/**
+ * A value after a field name, or a relative change:
+ * "40", "40 inch", "ek inch dheela", "loose by 1 inch", "plus 2".
+ */
+function readMeasurement(toks, i) {
+  const j = skipKinds(toks, i, ['filler', 'correction']);
+  const pre = adjustAt(toks, j);
+  if (pre) {
+    const num = parseNumber(toks, skipFillers(toks, pre.next));
+    if (!num) return null;
+    const unit = unitAt(toks, num.next);
+    const end = unit ? unit.next : num.next;
+    const sign = isSmallDelta(num.value, unit?.unit) ? pre.sign : 0;
+    return { value: num.value, unit: unit?.unit ?? null, sign, next: end };
+  }
+  const num = parseNumber(toks, j);
+  if (!num) return null;
+  const unit = unitAt(toks, num.next);
+  const end = unit ? unit.next : num.next;
+  const post = adjustAt(toks, skipFillers(toks, end));
+  // "waist 34 more" is a value plus a stray word; "waist 1 inch more" is a change.
+  if (post && (unit || num.value <= 4) && isSmallDelta(num.value, unit?.unit)) {
+    return { value: num.value, unit: unit?.unit ?? null, sign: post.sign, next: post.next };
+  }
+  return { value: num.value, unit: unit?.unit ?? null, sign: 0, next: end };
+}
+
+function normalisePhone(digits) {
+  if (digits.length === 10) return digits;
+  if (digits.length === 11 && digits[0] === '0') return digits.slice(1);
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  return null;
+}
+
+const REPEATS = new Map([
+  ...['double', 'dubble', 'dabal', 'डबल'].map((w) => [tokenize(w)[0].key, 2]),
+  ...['triple', 'tripple', 'tribal', 'ट्रिपल'].map((w) => [tokenize(w)[0].key, 3]),
+]);
+
+/** One group of phone digits at i: "98765", "nine", "double nine", "ninety eight". */
+function phonePiece(toks, i, allowTens) {
+  const tok = toks[i];
+  if (/^\d+$/.test(tok.norm)) return { digits: tok.norm, next: i + 1, long: tok.norm.length >= 3, word: false };
+  if (REPEATS.has(tok.key)) {
+    const d = toks[i + 1] && digitValue(toks[i + 1]);
+    if (d != null) return { digits: String(d).repeat(REPEATS.get(tok.key)), next: i + 2, long: false, word: true };
+  }
+  const d = digitValue(tok);
+  if (d != null && !(d === 0 && /^o/.test(tok.norm) && tok.norm !== 'o' && tok.norm !== 'oh')) {
+    return { digits: String(d), next: i + 1, long: false, word: true };
+  }
+  if (allowTens) {
+    const num = parseNumber(toks, i);
+    if (num && Number.isInteger(num.value) && num.value >= 10 && num.value <= 99) {
+      return { digits: String(num.value), next: num.next, long: false, word: true };
+    }
+  }
+  return null;
+}
+
+/**
+ * A ten-digit mobile number spoken in any grouping, with an optional +91 or 0.
+ * Without a word like "customer" or "phone" before it, the run must look
+ * like a phone number (a group of 3+ digits or 7+ spoken digits, starting
+ * 6-9) so that a list of measurements is never mistaken for one.
+ */
+function readPhone(toks, i, inContext) {
+  let digits = '';
+  let k = i;
+  let best = null;
+  let long = false;
+  let words = 0;
+  while (k < toks.length) {
+    const piece = phonePiece(toks, k, inContext);
+    if (!piece || (digits + piece.digits).length > 12) break;
+    digits += piece.digits;
+    long ||= piece.long;
+    if (piece.word) words += 1;
+    k = piece.next;
+    const phone = normalisePhone(digits);
+    if (phone) best = { phone, next: k };
+  }
+  if (!best) return null;
+  if (!inContext && !((long || words >= 7) && /^[6-9]/.test(best.phone))) return null;
+  return best;
+}
+
+function isNameWord(toks, i) {
+  const tok = toks[i];
+  if (!tok || !/^([a-z]{2,}|[ऀ-ॿ]{2,})$/.test(tok.norm) || REPEATS.has(tok.key)) return false;
+  if (matchPhrase(toks, i) || parseNumber(toks, i) || parseDate(toks, i)) return false;
+  return true;
+}
+
+function nameCase(raw) {
+  return raw === raw.toLowerCase() ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
+}
+
+/** Up to four name words, skipping "naam", "is", "hai" before them. */
+function readName(toks, i) {
+  let k = skipKinds(toks, i, ['filler', 'name']);
+  const words = [];
+  while (words.length < 4 && isNameWord(toks, k)) {
+    words.push(nameCase(toks[k].raw));
+    k += 1;
+  }
+  return words.length ? { name: words.join(' '), next: k } : null;
+}
+
+function startsDigitRun(toks, i) {
+  if (!toks[i]) return false;
+  if (/^\d/.test(toks[i].norm) || digitValue(toks[i]) != null || REPEATS.has(toks[i].key)) return true;
+  const num = parseNumber(toks, i);
+  return Boolean(num && Number.isInteger(num.value));
+}
+
+// ---------------------------------------------------------------------------
+// The reader
+// ---------------------------------------------------------------------------
+
+class Reader {
+  constructor(text, { now, garment, filled }) {
+    this.toks = tokenize(text);
+    this.now = now;
+    this.garment = GARMENTS[garment] ? garment : null;
+    this.filled = new Set(filled ?? []);
+    this.lastField = null;
+    this.phoneContext = false;
+    this.lastUnit = null;
+    this.actions = [];
+    this.leftover = [];
+  }
+
+  emit(action) {
+    const prev = this.actions[this.actions.length - 1];
+    if (action.type === 'command' && prev?.type === 'command' && prev.name === action.name) return;
+    this.actions.push(action);
+  }
+
+  skip(from, to) {
+    for (let k = from; k < to; k += 1) this.leftover.push(this.toks[k].raw);
+  }
+
+  emitUnit(unit) {
+    if (!unit || unit === this.lastUnit) return;
+    this.lastUnit = unit;
+    this.emit({ type: 'unit', unit });
+  }
+
+  set(field, value, unit) {
+    this.emitUnit(unit);
+    this.emit({ type: 'set', field, value });
+    this.filled.add(field);
+    this.lastField = field;
+  }
+
+  adjust(field, delta, unit) {
+    const action = { type: 'adjust', field, delta };
+    if (unit) action.unit = unit;
+    this.emit(action);
+    this.lastField = field;
+  }
+
+  /** Next empty field of the garment, continuing after the last one heard. */
+  nextEmptyField() {
+    const fields = GARMENTS[this.garment]?.fields;
+    if (!fields) return null;
+    const from = fields.indexOf(this.lastField) + 1;
+    for (let n = 0; n < fields.length; n += 1) {
+      const f = fields[(from + n) % fields.length];
+      if (!this.filled.has(f)) return f;
+    }
+    return null;
+  }
+
+  run() {
+    let i = 0;
+    while (i < this.toks.length) i = this.step(i);
+    return { actions: this.actions, leftover: this.leftover };
+  }
+
+  step(i) {
+    const { toks } = this;
+    const date = parseDate(toks, i, this.now);
+    if (date && (!date.weak || kindAt(toks, date.next) === 'filler')) {
+      this.emit({ type: 'delivery', date: date.date });
+      return date.next;
+    }
+    const m = matchPhrase(toks, i);
+    if (m) return this.onPhrase(m, i);
+    if (startsDigitRun(toks, i)) {
+      const phone = readPhone(toks, i, this.phoneContext);
+      if (phone) return this.onPhone(phone);
+    }
+    if (parseNumber(toks, i)) return this.onBareNumber(i);
+    const named = this.nameThenPhone(i);
+    if (named) return named;
+    this.leftover.push(toks[i].raw);
+    return i + 1;
+  }
+
+  /**
+   * "Ramesh 98765 43210": a name and a phone number with no keyword, taken
+   * only when that is the whole utterance so stray words are not made names.
+   */
+  nameThenPhone(i) {
+    if (this.actions.length || this.leftover.length || skipFillers(this.toks, 0) !== i) return null;
+    const words = [];
+    let k = i;
+    while (words.length < 4 && isNameWord(this.toks, k)) {
+      words.push(nameCase(this.toks[k].raw));
+      k = skipKinds(this.toks, k + 1, ['filler', 'name']);
+    }
+    if (!words.length || !startsDigitRun(this.toks, k)) return null;
+    const phone = readPhone(this.toks, k, true);
+    if (!phone || skipFillers(this.toks, phone.next) !== this.toks.length) return null;
+    this.emit({ type: 'customer', phone: phone.phone, name: words.join(' ') });
+    return this.toks.length;
+  }
+
+  onPhrase({ entry, next }, i) {
+    switch (entry.kind) {
+      case 'filler': return next;
+      case 'correction': return this.onCorrection(next);
+      case 'field': return this.onField(entry.id, i, next);
+      case 'garment':
+        this.emit({ type: 'garment', garment: entry.id });
+        this.garment = entry.id;
+        this.lastField = null;
+        return next;
+      case 'command': return this.onCommand(entry.name, next);
+      case 'customer': return this.onCustomer(next);
+      case 'name': return this.onName(i, next);
+      case 'delivery': return this.onDelivery(i, next);
+      case 'note': return this.onNote(i, next);
+      case 'unit':
+        this.lastUnit = null;
+        this.emitUnit(entry.unit);
+        return next;
+      default:
+        this.skip(i, next);
+        return next;
+    }
+  }
+
+  onField(spokenId, i, next) {
+    const field = resolveField(spokenId, this.garment);
+    const m = readMeasurement(this.toks, next);
+    if (!m) {
+      this.skip(i, next);
+      return next;
+    }
+    if (m.sign) {
+      this.adjust(field, m.sign * m.value, m.unit);
+      return m.next;
+    }
+    this.set(field, m.value, m.unit);
+    return this.skipEcho(m.next, m.value);
+  }
+
+  /**
+   * "chest 40 40": a tailor repeating the same number right away is
+   * confirming it, not reading the next field.
+   */
+  skipEcho(i, value) {
+    const j = skipFillers(this.toks, i);
+    const again = parseNumber(this.toks, j);
+    if (!again || again.value !== value) return i;
+    const unit = unitAt(this.toks, again.next);
+    const end = unit ? unit.next : again.next;
+    return adjustAt(this.toks, skipFillers(this.toks, end)) ? i : end;
+  }
+
+  onBareNumber(i) {
+    const m = readMeasurement(this.toks, i);
+    if (m.sign) {
+      if (this.lastField) this.adjust(this.lastField, m.sign * m.value, m.unit);
+      else this.skip(i, m.next);
+      return m.next;
+    }
+    const field = this.nextEmptyField();
+    if (!field) {
+      this.skip(i, m.next);
+      return m.next;
+    }
+    this.set(field, m.value, m.unit);
+    return m.next;
+  }
+
+  /** "chest 40 nahi 41": a bare number after "no" corrects the last field. */
+  onCorrection(next) {
+    const j = skipKinds(this.toks, next, ['filler', 'correction']);
+    if (!this.lastField || !parseNumber(this.toks, j)) return next;
+    const m = readMeasurement(this.toks, j);
+    if (!m || m.sign) return next;
+    this.set(this.lastField, m.value, m.unit);
+    return m.next;
+  }
+
+  onCommand(name, next) {
+    this.emit({ type: 'command', name });
+    if (name === 'new') {
+      this.garment = null;
+      this.filled.clear();
+      this.lastField = null;
+      this.phoneContext = true;
+    }
+    if (name === 'clear') {
+      this.filled.clear();
+      this.lastField = null;
+    }
+    return next;
+  }
+
+  onPhone(phone) {
+    this.phoneContext = false;
+    const name = readName(this.toks, phone.next);
+    this.emit(name ? { type: 'customer', phone: phone.phone, name: name.name } : { type: 'customer', phone: phone.phone });
+    return name ? name.next : phone.next;
+  }
+
+  /** "customer 98765 43210 Ramesh", "customer Ramesh 98765 43210", "grahak ka naam Ramesh". */
+  onCustomer(next) {
+    this.phoneContext = true;
+    let k = skipKinds(this.toks, next, ['filler', 'customer', 'name']);
+    const before = [];
+    while (before.length < 4 && isNameWord(this.toks, k)) {
+      before.push(nameCase(this.toks[k].raw));
+      k = skipKinds(this.toks, k + 1, ['filler', 'name']);
+    }
+    const phone = startsDigitRun(this.toks, k) ? readPhone(this.toks, k, true) : null;
+    if (!phone) {
+      if (before.length) this.emit({ type: 'customer', name: before.join(' ') });
+      return before.length ? k : next;
+    }
+    this.phoneContext = false;
+    const after = readName(this.toks, phone.next);
+    const name = after?.name ?? (before.length ? before.join(' ') : null);
+    this.emit(name ? { type: 'customer', phone: phone.phone, name } : { type: 'customer', phone: phone.phone });
+    return after ? after.next : phone.next;
+  }
+
+  onName(i, next) {
+    const name = readName(this.toks, next);
+    if (!name) {
+      this.skip(i, next);
+      return next;
+    }
+    this.emit({ type: 'customer', name: name.name });
+    return name.next;
+  }
+
+  onDelivery(i, next) {
+    const j = skipFillers(this.toks, next);
+    const date = parseDate(this.toks, j, this.now);
+    if (date) {
+      this.emit({ type: 'delivery', date: date.date });
+      return date.next;
+    }
+    // "delivery 12": a bare day of the month.
+    const num = parseNumber(this.toks, j);
+    const day = num && Number.isInteger(num.value) ? dayOfMonth(num.value, this.now) : null;
+    if (day) {
+      this.emit({ type: 'delivery', date: day });
+      return num.next;
+    }
+    // "kal tak delivery": the keyword came after its date.
+    if (this.actions[this.actions.length - 1]?.type === 'delivery') return next;
+    this.skip(i, next);
+    return next;
+  }
+
+  /** Free text up to the next command, field-with-value, date or keyword. */
+  onNote(i, next) {
+    const { toks } = this;
+    let k = skipFillers(toks, next);
+    const start = k;
+    while (k < toks.length && !this.endsNote(k)) k += 1;
+    let end = k;
+    while (end > start && kindAt(toks, end - 1) === 'filler') end -= 1;
+    if (end === start) {
+      this.skip(i, next);
+      return next;
+    }
+    this.emit({ type: 'note', text: toks.slice(start, end).map((t) => t.raw).join(' ') });
+    return k;
+  }
+
+  endsNote(k) {
+    const m = matchPhrase(this.toks, k);
+    if (m) {
+      const { kind } = m.entry;
+      if (['command', 'delivery', 'garment', 'customer', 'note', 'name'].includes(kind)) return true;
+      if (kind === 'field' && readMeasurement(this.toks, m.next)) return true;
+    }
+    const date = parseDate(this.toks, k, this.now);
+    return Boolean(date && !date.weak);
+  }
+}
+
+/**
+ * Read one utterance into card actions.
+ *
+ * A number with no field name before it fills the next empty field of the
+ * selected garment, in card order, continuing after the last field heard in
+ * this utterance ("chest 40 34" sets waist to 34 on a shirt). Pass `filled`
+ * (the field ids already on the card) so earlier values are not overwritten.
+ *
+ * @param {string} text what the recogniser heard
+ * @param {{ now?: Date, garment?: string|null, filled?: string[] }} [opts]
+ * @returns {{ actions: object[], leftover: string[] }}
+ */
+export function parseUtterance(text, { now = new Date(), garment = null, filled = [] } = {}) {
+  return new Reader(text, { now, garment, filled }).run();
+}
