@@ -1,0 +1,15 @@
+# Render Blueprint for the live demo. Cards are kept on the instance's own disk,
+# so they reset when the service restarts; that is fine for a demo.
+services:
+  - type: web
+    name: tape-talk
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      # Optional: set in the Render dashboard for the sharper speech engine
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: TRANSCRIBE_DAILY_LIMIT
+        value: "500"

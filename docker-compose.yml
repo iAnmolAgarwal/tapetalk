@@ -10,6 +10,7 @@ services:
       - ELEVENLABS_API_KEY
       - ELEVENLABS_REALTIME_MODEL
       - TRANSCRIBE_DAILY_LIMIT
+      - SHOP_NAME
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
