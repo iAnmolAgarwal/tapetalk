@@ -1,1 +1,187 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tape Talk</title><p>Tape Talk: the app shell is coming.</p>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tape Talk</title>
+  <meta name="description" content="A tailor says the measurements while holding the tape; the customer's card fills itself, is saved under their phone number and goes out on WhatsApp.">
+  <meta name="theme-color" content="#efe9dc">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Devanagari:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#card">Skip to the card</a>
+
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Tape Talk, home">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="2.5" y="4.5" width="22" height="22" rx="5" />
+        <circle cx="13.5" cy="15.5" r="5" />
+        <path d="M24.5 19.5 h5 v4 h-2" />
+      </svg>
+      <span>Tape Talk</span>
+    </a>
+    <nav class="views-nav" aria-label="Views">
+      <a href="#card" data-view="card" aria-current="page" class="nav-card">Card</a>
+      <a href="#register" data-view="register">Register</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Speech language">
+      <button type="button" data-lang="en-IN" aria-pressed="true">English</button>
+      <button type="button" data-lang="hi-IN" aria-pressed="false" lang="hi">हिंदी</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <div class="col-a">
+      <section class="intro" aria-labelledby="headline">
+        <p class="eyebrow">Measurement card · for neighbourhood tailors</p>
+        <h1 id="headline">
+          <span class="h-line">Hold the tape.</span>
+          <span class="h-line h-tape"><span class="tape-word">Say the number.</span></span>
+        </h1>
+        <p class="lead">Speak the measurements in English or Hindi while the tape is still in your hand. The card fills itself, is kept under the customer's phone number, and goes to them on WhatsApp with the delivery date.</p>
+      </section>
+
+      <section class="console" aria-label="Speak or type">
+        <div class="mic-dock" id="mic-dock">
+          <button type="button" class="mic" id="mic" aria-pressed="false" aria-describedby="mic-status">
+            <svg viewBox="0 0 24 24" aria-hidden="true" class="mic-glyph">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" />
+            </svg>
+            <span class="visually-hidden" id="mic-label">Start listening</span>
+          </button>
+          <div class="mic-text">
+            <p class="mic-status" id="mic-status" role="status">Tap to speak</p>
+            <p class="interim" id="interim" aria-live="off"></p>
+          </div>
+        </div>
+
+        <form class="say" id="say" autocomplete="off">
+          <label for="say-input" class="say-label">Type what you would say</label>
+          <div class="say-row">
+            <input id="say-input" name="say" type="text" enterkeyhint="go" spellcheck="false"
+              placeholder="chest 40 waist 34 shoulder 17 and a half">
+            <button type="submit" class="btn btn-ink">Enter</button>
+          </div>
+        </form>
+
+        <div class="heard" id="heard" aria-live="polite">
+          <p class="heard-head">Heard</p>
+          <ol class="heard-list" id="heard-list"><li class="heard-empty">Nothing yet. Say a customer's phone number, then the garment.</li></ol>
+        </div>
+        <div class="examples" id="examples" hidden>
+          <p class="examples-head">Try a sentence <span>tap one</span></p>
+          <ol class="examples-list" id="examples-list"></ol>
+        </div>
+
+      </section>
+    </div>
+
+    <div class="col-b">
+      <figure class="pattern" id="pattern" aria-labelledby="pattern-cap">
+        <div class="pattern-tag" aria-hidden="true">
+          <span class="pt-garment" id="pt-garment">Shirt</span>
+          <span id="pt-piece">Front · cut 2</span>
+          <span id="pt-customer">Customer: —</span>
+        </div>
+        <svg class="flat" id="flat" role="img" aria-labelledby="pattern-cap"></svg>
+        <figcaption id="pattern-cap" class="pattern-cap">
+          <span>Pattern piece, front</span>
+          <span id="pattern-count">0 of 6 measured</span>
+        </figcaption>
+      </figure>
+
+      <section id="card" class="view view-card" aria-label="Measurement card" tabindex="-1">
+        <article class="slip" id="slip">
+          <header class="slip-head">
+            <div>
+              <p class="slip-kicker">Measurement card</p>
+              <p class="slip-no" id="slip-no">No. — not saved</p>
+            </div>
+            <div class="unit" role="group" aria-label="Unit">
+              <button type="button" data-unit="in" aria-pressed="true">in</button>
+              <button type="button" data-unit="cm" aria-pressed="false">cm</button>
+            </div>
+          </header>
+
+          <div class="customer">
+            <label class="field">
+              <span class="field-label">Phone <span lang="hi">फ़ोन</span></span>
+              <input id="cust-phone" type="tel" inputmode="numeric" maxlength="14" placeholder="98765 43210" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">Name <span lang="hi">नाम</span></span>
+              <input id="cust-name" type="text" placeholder="Customer name" autocomplete="off" maxlength="100">
+            </label>
+          </div>
+          <div class="returning" id="returning" hidden>
+            <p id="returning-text"></p>
+            <button type="button" class="btn btn-line" id="repeat-btn">Same as last time</button>
+          </div>
+
+          <div class="garments" role="group" aria-label="Garment" id="garments"></div>
+
+          <div class="progress" aria-hidden="true">
+            <div class="progress-tape"><div class="progress-fill" id="progress-fill"></div></div>
+          </div>
+
+          <ol class="rows" id="rows"></ol>
+
+          <div class="extras">
+            <label class="field field-row">
+              <span class="field-label">Delivery <span lang="hi">डिलीवरी</span></span>
+              <input id="delivery" type="date">
+              <span class="delivery-human" id="delivery-human"></span>
+            </label>
+            <div class="notes">
+              <p class="field-label">Notes <span lang="hi">नोट</span></p>
+              <ul class="notes-list" id="notes-list"></ul>
+            </div>
+          </div>
+
+          <div class="tools">
+            <button type="button" class="btn-text" data-cmd="undo">Undo</button>
+            <button type="button" class="btn-text" data-cmd="clear">Clear numbers</button>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="act" data-cmd="readback"><span class="act-name">Read back</span><span class="act-say">say “read back”</span></button>
+            <button type="button" class="act act-ink" data-cmd="save"><span class="act-name">Save</span><span class="act-say">say “save”</span></button>
+            <button type="button" class="act" data-cmd="send"><span class="act-name">Send on WhatsApp</span><span class="act-say">say “send”</span></button>
+            <button type="button" class="act" data-cmd="new"><span class="act-name">New customer</span><span class="act-say">say “new customer”</span></button>
+          </div>
+
+          <div class="stub" id="stub">
+            <div class="perf" aria-hidden="true"></div>
+            <div class="stub-body">
+              <p class="stub-kicker">Counterfoil</p>
+              <p class="stub-line" id="stub-line">Not saved yet. Say “save” when the card is complete.</p>
+              <p class="stub-links" id="stub-links"></p>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="register" class="view view-register" aria-labelledby="register-head" hidden tabindex="-1">
+        <div class="register-top">
+          <h2 id="register-head">Register</h2>
+          <p class="register-sub">Recent cards, newest first. Open one to print or share it.</p>
+          <a class="btn btn-line register-back" href="#card" data-view="card">Back to the card</a>
+        </div>
+        <ol class="register-list" id="register-list"></ol>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <p>Tape Talk keeps every card on this shop's own server. Speech recognition runs in Chrome.</p>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
