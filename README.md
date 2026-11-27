@@ -4,7 +4,7 @@
 <p align="center"><sub>The card filling as the measurements come in. For this recording the sentences were typed into the box on the page; spoken sentences go through exactly the same rules.</sub></p>
 
 <p align="center">
-  <a href="LIVE_URL"><img src="https://img.shields.io/badge/live-try%20it%20in%20the%20browser-4d7c0f" alt="Live app"></a>
+  <a href="https://tape-talk.onrender.com"><img src="https://img.shields.io/badge/live-try%20it%20in%20the%20browser-4d7c0f" alt="Live app"></a>
   <img src="https://img.shields.io/badge/tests-290%20passing-4B5563" alt="290 tests pass">
   <img src="https://img.shields.io/badge/npm%20dependencies-0-111827" alt="No npm dependencies">
   <img src="https://img.shields.io/badge/starts%20with-docker%20compose%20up-2563EB" alt="Starts with docker compose up">
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <b><a href="LIVE_URL">Live app</a></b> &nbsp;·&nbsp;
+  <b><a href="https://tape-talk.onrender.com">Live app</a></b> &nbsp;·&nbsp;
   <b><a href="VIDEO_URL">Demo video</a></b> &nbsp;·&nbsp;
   <b><a href="docs/pitch-deck.pdf">Pitch deck (PDF)</a></b>
 </p>
@@ -35,7 +35,7 @@ Tape Talk replaces the paper register with a card on the phone. The tailor says 
 
 ## Try it in 30 seconds
 
-Open the **[live app](LIVE_URL)**, or run it yourself. You need Docker and nothing else: no key and no `.env` file.
+Open the **[live app](https://tape-talk.onrender.com)**, or run it yourself. You need Docker and nothing else: no key and no `.env` file.
 
 ```sh
 git clone https://github.com/iAnmolAgarwal/tape-talk.git
@@ -135,7 +135,7 @@ flowchart LR
 | Own code written during the hackathon, well over 300 lines | About 6,600 lines of JavaScript, HTML and CSS in [`src/`](src) and [`public/`](public), plus about 2,000 lines of tests; no starter template and no npm packages |
 | Demo video | [Demo video](VIDEO_URL) |
 | Pitch deck | [docs/pitch-deck.pdf](docs/pitch-deck.pdf) |
-| Live link | [Live app](LIVE_URL) |
+| Live link | [Live app](https://tape-talk.onrender.com) |
 
 ## Quality
 
