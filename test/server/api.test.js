@@ -110,6 +110,41 @@ test('oversized body is rejected', async () => {
   if (res) assert.equal(res.status, 413);
 });
 
+const put = (path, body, raw) =>
+  fetch(base + path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: raw ?? JSON.stringify(body) });
+
+test('saving a saved card again updates it and keeps its number', async () => {
+  const first = await (await post('/api/orders', validOrder())).json();
+  const before = (await (await fetch(base + '/api/orders?limit=200')).json()).length;
+
+  const changed = validOrder();
+  changed.measurements.chest = 41;
+  changed.notes = ['x', 'double pocket'];
+  const res = await put(`/api/orders/${first.id}`, changed);
+  assert.equal(res.status, 200);
+  const updated = await res.json();
+  assert.equal(updated.id, first.id);
+  assert.equal(updated.measurements.chest, 41);
+  assert.deepEqual(updated.notes, ['x', 'double pocket']);
+  assert.equal(updated.createdAt, first.createdAt);
+
+  assert.deepEqual(await (await fetch(`${base}/api/orders/${first.id}`)).json(), updated);
+  const after = (await (await fetch(base + '/api/orders?limit=200')).json()).length;
+  assert.equal(after, before, 'no new card number');
+});
+
+test('updating validates like creating and 404s when missing', async () => {
+  const { id } = await (await post('/api/orders', validOrder())).json();
+  const bad = validOrder();
+  bad.garment = 'cape';
+  const res = await put(`/api/orders/${id}`, bad);
+  assert.equal(res.status, 400);
+  assert.equal(typeof (await res.json()).error, 'string');
+  assert.equal((await put(`/api/orders/${id}`, null, '{not json')).status, 400);
+  assert.equal((await put('/api/orders/99999', validOrder())).status, 404);
+  assert.equal((await put('/api/orders/abc', validOrder())).status, 404);
+});
+
 test('unknown routes and ids', async () => {
   assert.equal((await fetch(base + '/api/orders/99999')).status, 404);
   assert.equal((await fetch(base + '/api/orders/abc')).status, 404);

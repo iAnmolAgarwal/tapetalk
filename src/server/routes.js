@@ -29,6 +29,12 @@ const routes = [
     return ok(order);
   }],
 
+  ['PUT', '/api/orders/:id', ({ params, body, store }) => {
+    const id = /^\d+$/.test(params.id) ? Number(params.id) : null;
+    if (!id || !store.getOrder(id)) throw new HttpError(404, 'Order not found');
+    return ok(store.updateOrder(id, parseOrder(body)));
+  }],
+
   ['GET', '/api/customers/:phone/last', ({ params, query, store }) => {
     const garment = query.get('garment');
     if (!GARMENTS.includes(garment)) throw new HttpError(400, `garment query must be one of: ${GARMENTS.join(', ')}`);

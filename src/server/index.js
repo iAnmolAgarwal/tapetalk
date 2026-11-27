@@ -68,7 +68,7 @@ export function createApp(config = loadConfig()) {
       if (url.pathname.startsWith('/api/')) {
         if (!route) throw new HttpError(404, 'Not found');
         if (route.methodNotAllowed) throw new HttpError(405, 'Method not allowed');
-        const body = req.method === 'POST' ? await readBody(req) : undefined;
+        const body = req.method === 'POST' || req.method === 'PUT' ? await readBody(req) : undefined;
         const [status, payload] = route.handler({
           params: route.params, query: url.searchParams, body, store, config,
         });

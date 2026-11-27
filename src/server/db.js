@@ -48,6 +48,9 @@ export function openDb(dataDir) {
     insertOrder: db.prepare(
       `INSERT INTO orders (phone, garment, unit, measurements, delivery_date, notes, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`),
+    updateOrder: db.prepare(
+      `UPDATE orders SET phone = ?, garment = ?, unit = ?, measurements = ?, delivery_date = ?, notes = ?
+       WHERE id = ?`),
     orderJoined: db.prepare(
       `SELECT o.*, c.name AS name FROM orders o JOIN customers c ON c.phone = o.phone WHERE o.id = ?`),
     ordersOf: db.prepare(
@@ -69,6 +72,14 @@ export function openDb(dataDir) {
         customer.phone, garment, unit, JSON.stringify(measurements),
         deliveryDate ?? null, JSON.stringify(notes), createdAt);
       return store.getOrder(Number(lastInsertRowid));
+    },
+    // Saving an already saved card again keeps its number and creation time.
+    updateOrder(id, { customer, garment, unit, measurements, deliveryDate, notes }) {
+      q.upsertCustomer.run(customer.phone, customer.name);
+      q.updateOrder.run(
+        customer.phone, garment, unit, JSON.stringify(measurements),
+        deliveryDate ?? null, JSON.stringify(notes), id);
+      return store.getOrder(id);
     },
     getOrder(id) {
       const row = q.orderJoined.get(id);
