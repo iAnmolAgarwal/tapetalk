@@ -772,6 +772,10 @@ function renderStub(changed) {
   const dh = $('#delivery-human');
   dh.textContent = card.deliveryDate ? humanDate(card.deliveryDate) : t.delivery;
   dh.lang = hi() && !card.deliveryDate ? 'hi' : 'en';
+  const dk = $('#delivery-k');
+  dk.hidden = !card.deliveryDate;
+  dk.textContent = t.due;
+  dk.lang = hi() ? 'hi' : 'en';
   $('#delivery-btn').classList.toggle('is-set', Boolean(card.deliveryDate));
   if (changed.includes('delivery')) flashEl($('#delivery-btn'));
 

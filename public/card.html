@@ -37,8 +37,10 @@
     .pc .mdim:hover .mdim-value { background: none; border-color: var(--ink-3); }
     .pc-stub { border: 0; border-top: 1px solid var(--ink); }
     .pc-stub .stub-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4) var(--s4); }
-    .pc-due { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 var(--s3) 0 var(--s2); border: 1px solid var(--ink); font-weight: 700; }
-    .pc-stub .notes-list { display: flex; flex-wrap: wrap; gap: var(--s2); }
+    .pc-due { display: inline-flex; align-items: baseline; gap: var(--s2); font-weight: 700; }
+    .pc-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); font-weight: 600; }
+    .pc-due + .pc-notes { padding-left: var(--s3); border-left: 1px solid var(--rule-2); }
+    .pc-notes li + li::before { content: '·'; margin-right: var(--s3); color: var(--ink-3); }
     .pc-stub .stamp { margin-left: auto; }
     .pc-state { padding: var(--s7) var(--s5); text-align: center; }
     .pc-state h1 { font-size: 32px; margin: 0 0 var(--s2); }

@@ -52,7 +52,7 @@ async function load() {
     <header class="pc-head">
       <p class="pc-shop">${esc(shop)}</p>
       <h1 class="pc-who">${esc(order.customer?.name || '—')}<span class="pc-phone">${esc(phone(order.customer?.phone))}</span></h1>
-      <p class="pc-no"><span>${esc(day(order.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }))}</span></p>
+      <p class="pc-no"><span>Measured ${esc(day(order.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }))}</span></p>
     </header>
     <div class="pc-paper">
       <span class="pc-unit">${unit === 'cm' ? 'cm' : 'inches'}</span>
@@ -63,8 +63,8 @@ async function load() {
     <div class="stub pc-stub">
       <div class="perf" aria-hidden="true"></div>
       <div class="stub-body">
-        ${order.deliveryDate ? `<span class="pc-due"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg>${esc(day(order.deliveryDate, { weekday: 'short', day: 'numeric', month: 'short' }))}</span>` : ''}
-        ${order.notes?.length ? `<ul class="notes-list">${order.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+        ${order.deliveryDate ? `<span class="pc-due"><span class="due-k">Due</span>${esc(day(order.deliveryDate, { weekday: 'short', day: 'numeric', month: 'short' }))}</span>` : ''}
+        ${order.notes?.length ? `<ul class="pc-notes">${order.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
         <span class="stamp"><span class="slip-no">No. ${no}</span></span>
       </div>
     </div>`;
