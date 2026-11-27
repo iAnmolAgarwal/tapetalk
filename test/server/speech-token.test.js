@@ -122,16 +122,6 @@ test('upstream refusal, missing token or no answer: 502 without the key', async 
   }
 });
 
-test('shares the per-visitor limit with /api/transcribe', async () => {
-  const up = await stub(() => [200, { token: 't', text: 'ok' }]);
-  const base = await start({ elevenLabsKey: 'k', elevenLabsBaseUrl: up.url, transcribeDailyLimit: 1000 });
-  const h = { 'X-Forwarded-For': '203.0.113.9' };
-  for (let n = 0; n < 30; n += 1) assert.equal((await ask(base, { headers: h })).status, 200);
-  assert.equal((await ask(base, { headers: h })).status, 429);
-  const upload = await fetch(`${base}/api/transcribe`, { method: 'POST', headers: { 'Content-Type': 'audio/webm', ...h }, body: 'abc' });
-  assert.equal(upload.status, 429);
-  assert.equal((await ask(base, { headers: { 'X-Forwarded-For': '203.0.113.10' } })).status, 200);
-});
 
 test('daily cap: 503 with the browser engine', async () => {
   const up = await stub(() => [200, { token: 't' }]);

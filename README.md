@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://tapetalk.onrender.com"><img src="https://img.shields.io/badge/live-try%20it%20in%20the%20browser-4d7c0f" alt="Live app"></a>
-  <img src="https://img.shields.io/badge/tests-313%20passing-4B5563" alt="313 tests pass">
+  <img src="https://img.shields.io/badge/tests-311%20passing-4B5563" alt="311 tests pass">
   <img src="https://img.shields.io/badge/npm%20dependencies-0-111827" alt="No npm dependencies">
   <img src="https://img.shields.io/badge/starts%20with-docker%20compose%20up-2563EB" alt="Starts with docker compose up">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-all%20rights%20reserved-9CA3AF" alt="All rights reserved"></a>
@@ -110,7 +110,7 @@ flowchart LR
 
 **The whole transcript is replayed.** The page keeps everything heard for the current card as one text and rebuilds the card from scratch on every change, final or not ([`src/core/session.js`](src/core/session.js)). So a pause never splits a measurement ("inseam", a pause, then "16" is still inseam 16), the card follows when the recogniser rewrites earlier words, and a later statement wins over an earlier one. Commands such as save and send fire exactly once.
 
-**Speech, with a fallback at each step.** Without a key, Tape Talk uses the browser's own speech recognition, which costs nothing. With `ELEVENLABS_API_KEY` set on the server, it streams audio to ElevenLabs' realtime speech-to-text for sharper results. The key never reaches the browser: the page asks the server for a single-use token ([`/api/speech-token`](src/server/transcribe.js)) and opens the stream with that. The server sends the garment words as key terms, limits requests per visitor and per day, and past the daily limit the page goes back to the browser's recogniser. Where speech is not available at all, the tailor types the same sentence or taps the number.
+**Speech, with a fallback at each step.** Without a key, Tape Talk uses the browser's own speech recognition, which costs nothing. With `ELEVENLABS_API_KEY` set on the server, it streams audio to ElevenLabs' realtime speech-to-text for sharper results. The key never reaches the browser: the page asks the server for a single-use token ([`/api/speech-token`](src/server/transcribe.js)) and opens the stream with that. The server sends the garment words as key terms, caps requests per day, and past the daily limit the page goes back to the browser's recogniser. Where speech is not available at all, the tailor types the same sentence or taps the number.
 
 **The same code on both sides.** The rules in `src/core` are plain functions with no input or output of their own. The server serves them to the browser at `/core/*.js`, so the page and the tests run the same parser.
 
@@ -139,7 +139,7 @@ flowchart LR
 
 ## Quality
 
-- 313 tests on Node's built-in test runner, in 13 files under [`test/`](test). They cover numbers in English and Hindi in both scripts, every demo sentence above, corrections, undo, dates, mishearings, the transcript replay with pauses and rewrites, the API, input validation, and the speech routes (rate limit, daily limit, no key, a failing upstream service). Run them with `npm test`.
+- 311 tests on Node's built-in test runner, in 13 files under [`test/`](test). They cover numbers in English and Hindi in both scripts, every demo sentence above, corrections, undo, dates, mishearings, the transcript replay with pauses and rewrites, the API, input validation, and the speech routes (daily limit, no key, a failing upstream service). Run them with `npm test`.
 - Every demo sentence was run through the real page in headless Chrome at phone width (390 px) and laptop width (1,440 px), with screenshots checked after each step. The screenshots in this README come from those runs.
 - The streaming speech path was checked against the live ElevenLabs service with recorded English and Hindi clips of a computer voice. A pause between "inseam" and "16" still gave inseam 16.
 - A full order was spoken into a real laptop microphone in Chrome, and again on a phone through the live link, with corrections and pauses. Both times the card filled correctly as the words arrived.

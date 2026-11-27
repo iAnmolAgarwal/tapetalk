@@ -144,15 +144,6 @@ test('unreachable upstream: 502', async () => {
   assert.ok(!(await res.text()).includes('secret-key'));
 });
 
-test('rate limit: the 31st request in the window is 429, per client address', async () => {
-  const up = await stub(() => [200, { text: 'ok' }]);
-  const base = await start({ elevenLabsKey: 'k', elevenLabsBaseUrl: up.url, transcribeDailyLimit: 1000 });
-  const h = { 'X-Forwarded-For': '203.0.113.7, 10.0.0.1' };
-  for (let n = 0; n < 30; n += 1) assert.equal((await send(base, Buffer.from('abc'), { headers: h })).status, 200);
-  assert.equal((await send(base, Buffer.from('abc'), { headers: h })).status, 429);
-  assert.equal((await send(base, Buffer.from('abc'), { headers: { 'X-Forwarded-For': '203.0.113.8' } })).status, 200);
-});
-
 test('daily cap: after the limit the route answers 503 with the browser engine', async () => {
   const up = await stub(() => [200, { text: 'ok' }]);
   const base = await start({ elevenLabsKey: 'k', elevenLabsBaseUrl: up.url, transcribeDailyLimit: 2 });

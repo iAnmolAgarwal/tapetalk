@@ -6,8 +6,6 @@ export const MAX_AUDIO = 2 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 15_000;
 const DEFAULT_BASE_URL = 'https://api.elevenlabs.io';
 const DEFAULT_MODEL = 'scribe_v3';
-const RATE_WINDOW_MS = 5 * 60 * 1000;
-const RATE_MAX = 30;
 const DEFAULT_DAILY_LIMIT = 2000;
 
 const AUDIO_TYPES = new Map([
@@ -57,27 +55,7 @@ export function keyterms(lang) {
 
 /** Per-app limiter state: requests per client in a sliding window, plus a daily total. */
 export function createTranscribeState() {
-  return { hits: new Map(), day: '', count: 0 };
-}
-
-export function clientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  const first = typeof fwd === 'string' ? fwd.split(',')[0].trim() : '';
-  return first || req.socket.remoteAddress || 'unknown';
-}
-
-function takeRateSlot(state, ip, now) {
-  const recent = (state.hits.get(ip) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-  if (recent.length >= RATE_MAX) {
-    state.hits.set(ip, recent);
-    return false;
-  }
-  recent.push(now);
-  state.hits.set(ip, recent);
-  if (state.hits.size > 5000) {
-    for (const [key, times] of state.hits) if (!times.some((t) => now - t < RATE_WINDOW_MS)) state.hits.delete(key);
-  }
-  return true;
+  return { day: '', count: 0 };
 }
 
 function takeDailySlot(state, limit, now) {
@@ -130,10 +108,6 @@ export async function handleTranscribe(req, url, config, state) {
   const lang = url.searchParams.get('lang') === 'hi' ? 'hi' : 'en';
 
   const now = Date.now();
-  if (!takeRateSlot(state, clientIp(req), now)) {
-    req.resume();
-    throw new HttpError(429, 'Too many requests, try again in a few minutes');
-  }
   if (!takeDailySlot(state, config.transcribeDailyLimit ?? DEFAULT_DAILY_LIMIT, now)) {
     req.resume();
     return [503, { error: 'daily limit reached', engine: 'browser' }];
@@ -227,7 +201,7 @@ export function realtimeUrl(config, lang) {
 
 /**
  * POST /api/speech-token?lang=en|hi: `{ token, expiresIn, model, url, sampleRate }`.
- * Counts against the same per-visitor and daily limits as /api/transcribe.
+ * Counts against the same daily limit as /api/transcribe.
  * Returns [status, payload].
  */
 export async function handleSpeechToken(req, url, config, state) {
@@ -235,7 +209,6 @@ export async function handleSpeechToken(req, url, config, state) {
   if (!config.elevenLabsKey) return [503, { error: 'key not set', engine: 'browser' }];
   const lang = url.searchParams.get('lang') === 'hi' ? 'hi' : 'en';
   const now = Date.now();
-  if (!takeRateSlot(state, clientIp(req), now)) throw new HttpError(429, 'Too many requests, try again in a few minutes');
   if (!takeDailySlot(state, config.transcribeDailyLimit ?? DEFAULT_DAILY_LIMIT, now)) {
     return [503, { error: 'daily limit reached', engine: 'browser' }];
   }
