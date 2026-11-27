@@ -13,7 +13,7 @@
 
 <p align="center">
   <b><a href="https://tapetalk.onrender.com">Live app</a></b> &nbsp;·&nbsp;
-  <b><a href="VIDEO_URL">Demo video</a></b> &nbsp;·&nbsp;
+  <b><a href="https://youtu.be/tknIw3Wnb40">Demo video</a></b> &nbsp;·&nbsp;
   <b><a href="docs/pitch-deck.pdf">Pitch deck</a></b>
 </p>
 
@@ -133,7 +133,7 @@ flowchart LR
 | The main screen works with no secret key and no `.env` file | With no key the page uses the browser's speech recognition; the server adds two invented sample customers on first start so the screen is not blank |
 | `.env.example` lists every environment variable | [`.env.example`](.env.example), each with a comment |
 | Own code written during the hackathon, well over 300 lines | About 6,600 lines of JavaScript, HTML and CSS in [`src/`](src) and [`public/`](public), plus about 2,000 lines of tests; no starter template and no npm packages |
-| Demo video | [Demo video](VIDEO_URL) |
+| Demo video | [Demo video](https://youtu.be/tknIw3Wnb40) |
 | Pitch deck | [Pitch deck](docs/pitch-deck.pdf) |
 | Live link | [Live app](https://tapetalk.onrender.com) |
 
