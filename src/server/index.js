@@ -5,6 +5,7 @@ import { openDb } from './db.js';
 import { matchRoute } from './routes.js';
 import { createStatic } from './static.js';
 import { HttpError } from './validate.js';
+import { handleTranscribe, createTranscribeState } from './transcribe.js';
 
 const MAX_BODY = 100 * 1024;
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -14,7 +15,9 @@ export function loadConfig(env = process.env) {
     port: Number(env.PORT) || 3000,
     dataDir: resolve(env.DATA_DIR || './data'),
     shopName: env.SHOP_NAME || 'Tape Talk Tailors',
-    sarvamKey: env.SARVAM_API_KEY || '',
+    elevenLabsKey: env.ELEVENLABS_API_KEY || '',
+    elevenLabsBaseUrl: env.ELEVENLABS_BASE_URL || '',
+    transcribeDailyLimit: Number(env.TRANSCRIBE_DAILY_LIMIT) > 0 ? Number(env.TRANSCRIBE_DAILY_LIMIT) : 2000,
   };
 }
 
@@ -60,10 +63,18 @@ export function createApp(config = loadConfig()) {
     coreDir: join(root, 'src', 'core'),
   });
 
+  const transcribeState = createTranscribeState();
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       const route = url.pathname.startsWith('/api/') ? matchRoute(req.method, url.pathname) : null;
+
+      if (url.pathname === '/api/transcribe') {
+        if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
+        const [status, payload] = await handleTranscribe(req, url, config, transcribeState);
+        return sendJson(res, status, payload);
+      }
 
       if (url.pathname.startsWith('/api/')) {
         if (!route) throw new HttpError(404, 'Not found');

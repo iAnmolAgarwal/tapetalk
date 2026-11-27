@@ -9,7 +9,7 @@ let app, base, dir;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'tapetalk-'));
-  app = createApp({ port: 0, dataDir: dir, shopName: 'Test Shop', sarvamKey: '' });
+  app = createApp({ port: 0, dataDir: dir, shopName: 'Test Shop', elevenLabsKey: '' });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${app.server.address().port}`;
 });

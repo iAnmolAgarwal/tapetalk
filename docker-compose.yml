@@ -5,6 +5,10 @@ services:
       - "3000:3000"
     volumes:
       - tape-talk-data:/app/data
+    environment:
+      # Passed through from the host only when it is set there
+      - ELEVENLABS_API_KEY
+      - TRANSCRIBE_DAILY_LIMIT
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]

@@ -9,7 +9,7 @@ let app, base, dir;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'tapetalk-'));
-  app = createApp({ port: 0, dataDir: dir, shopName: 'Test Shop', sarvamKey: '' });
+  app = createApp({ port: 0, dataDir: dir, shopName: 'Test Shop', elevenLabsKey: '' });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${app.server.address().port}`;
 });
@@ -32,7 +32,7 @@ const validOrder = () => ({
 test('health and config', async () => {
   assert.deepEqual(await (await fetch(base + '/api/health')).json(), { ok: true });
   assert.deepEqual(await (await fetch(base + '/api/config')).json(),
-    { shopName: 'Test Shop', speech: 'browser', optionalKeys: { SARVAM_API_KEY: false } });
+    { shopName: 'Test Shop', speech: 'browser', optionalKeys: { ELEVENLABS_API_KEY: false } });
 });
 
 test('seeded sample customer has a shirt and a pant', async () => {

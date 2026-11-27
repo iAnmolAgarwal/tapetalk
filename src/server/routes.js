@@ -14,7 +14,11 @@ const routes = [
   ['GET', '/api/health', () => ok({ ok: true })],
 
   ['GET', '/api/config', ({ config }) =>
-    ok({ shopName: config.shopName, speech: 'browser', optionalKeys: { SARVAM_API_KEY: Boolean(config.sarvamKey) } })],
+    ok({
+      shopName: config.shopName,
+      speech: config.elevenLabsKey ? 'elevenlabs' : 'browser',
+      optionalKeys: { ELEVENLABS_API_KEY: Boolean(config.elevenLabsKey) },
+    })],
 
   ['POST', '/api/orders', ({ body, store }) => [201, store.createOrder(parseOrder(body))]],
 
