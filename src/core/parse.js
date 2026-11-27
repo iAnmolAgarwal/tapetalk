@@ -66,6 +66,9 @@ const WORDS = {
     'pe', 'by', 'on', 'at', 'tak', 'wala', 'wali', 'wale', 'naap', 'nap', 'size', 'measurement', 'measure',
     'karo', 'kar', 'kar do', 'kar dijiye', 'kar lo', 'karna', 'kijiye', 'dijiye', 'rakho', 'hoga', 'chahiye',
     'it', 'its', 'this', 'that', 'ye', 'yeh', 'set', 'mera', 'meri', 'hamara', 'uska', 'unka', 'for', 'with',
+    // Linking words between a field and its value: "hip will be 18", "length comes to 29", "kamar rahega 34".
+    'will', 'will be', 'would be', 'should be', 'be', 'was', 'comes', 'comes to', 'equals', 'equal to',
+    'rahega', 'rahegi', 'hogi', 'rakhna', 'rakh do', 'rakhiye', 'banega', 'aayega', 'hona',
     'का', 'की', 'के', 'को', 'है', 'हैं', 'और', 'ठीक', 'ठीक है', 'जी', 'हां', 'अब', 'फिर', 'तो', 'से', 'में', 'पे',
     'पर', 'तक', 'वाला', 'वाली', 'वाले', 'नाप', 'माप', 'साइज', 'करो', 'कर', 'कर दो', 'कर लो', 'कीजिए', 'दीजिए',
   ],
@@ -142,6 +145,8 @@ const skipFillers = (toks, i) => skipKinds(toks, i, ['filler']);
  */
 function repairMishearings(toks) {
   const out = [];
+  // A rewritten word keeps the place in the text of the word(s) it replaces.
+  const respan = (tok, from, to) => (from.start === undefined ? tok : { ...tok, start: from.start, end: to.end, seg: from.seg });
   let afterField = false;
   // A misheard number word that closes the value: last word, or before a unit,
   // a field word or "and a half". Before a real number it is just a filler.
@@ -159,13 +164,13 @@ function repairMishearings(toks) {
     const target = (two && MISHEARING_LOOKUP.get(two)) || MISHEARING_LOOKUP.get(tok.norm);
     const width = two && MISHEARING_LOOKUP.has(two) ? 2 : 1;
     if (target && !(lastIsNumber && NOT_AFTER_NUMBER.has(tok.norm)) && numberAt(i + width)) {
-      out.push(makeToken(target));
+      out.push(respan(makeToken(target), tok, toks[i + width - 1]));
       i += width - 1;
       afterField = true;
       continue;
     }
     if (afterField && confusionEnds(i)) {
-      out.push(makeToken(NUMBER_CONFUSIONS[tok.norm]));
+      out.push(respan(makeToken(NUMBER_CONFUSIONS[tok.norm]), tok, tok));
       afterField = false;
       continue;
     }
@@ -327,26 +332,37 @@ function startsDigitRun(toks, i) {
 // ---------------------------------------------------------------------------
 
 class Reader {
-  constructor(text, { now, garment, filled }) {
-    this.toks = repairMishearings(tokenize(text));
+  constructor(input, { now, garment, filled, previous }) {
+    this.toks = repairMishearings(Array.isArray(input) ? input : tokenize(input));
     this.now = now;
     this.garment = GARMENTS[garment] ? garment : null;
     this.filled = new Set(filled ?? []);
+    this.previous = previous && typeof previous === 'object' ? previous : null;
     this.lastField = null;
     this.phoneContext = false;
     this.lastUnit = null;
     this.actions = [];
     this.leftover = [];
+    // Where each action and each leftover word came from, as token indexes.
+    this.ranges = [];
+    this.leftoverAt = [];
+    this.stepStart = 0;
   }
 
   emit(action) {
     const prev = this.actions[this.actions.length - 1];
     if (action.type === 'command' && prev?.type === 'command' && prev.name === action.name) return;
     this.actions.push(action);
+    this.ranges.push([this.stepStart, this.stepStart + 1]);
+  }
+
+  left(k) {
+    this.leftover.push(this.toks[k].raw);
+    this.leftoverAt.push(k);
   }
 
   skip(from, to) {
-    for (let k = from; k < to; k += 1) this.leftover.push(this.toks[k].raw);
+    for (let k = from; k < to; k += 1) this.left(k);
   }
 
   emitUnit(unit) {
@@ -383,7 +399,12 @@ class Reader {
 
   run() {
     let i = 0;
-    while (i < this.toks.length) i = this.step(i);
+    while (i < this.toks.length) {
+      const from = this.actions.length;
+      this.stepStart = i;
+      i = this.step(i);
+      for (let n = from; n < this.actions.length; n += 1) this.ranges[n][1] = i;
+    }
     return { actions: this.actions, leftover: this.leftover };
   }
 
@@ -403,27 +424,41 @@ class Reader {
     if (parseNumber(toks, i)) return this.onBareNumber(i);
     const named = this.nameThenPhone(i);
     if (named) return named;
-    this.leftover.push(toks[i].raw);
+    this.left(i);
     return i + 1;
   }
 
   /**
    * "Ramesh 98765 43210": a name and a phone number with no keyword, taken
    * only when that is the whole utterance so stray words are not made names.
+   * In a running transcript (tokens marked with a segment number) the
+   * utterance is the stretch of speech between two pauses.
    */
   nameThenPhone(i) {
-    if (this.actions.length || this.leftover.length || skipFillers(this.toks, 0) !== i) return null;
+    const { toks } = this;
+    let first = 0;
+    let last = toks.length;
+    const seg = toks[i].seg;
+    if (seg === undefined) {
+      if (this.actions.length || this.leftover.length) return null;
+    } else {
+      first = i;
+      while (first > 0 && toks[first - 1].seg === seg) first -= 1;
+      last = i;
+      while (last < toks.length && toks[last].seg === seg) last += 1;
+    }
+    if (skipFillers(toks, first) !== i) return null;
     const words = [];
     let k = i;
-    while (words.length < 4 && isNameWord(this.toks, k)) {
-      words.push(nameCase(this.toks[k].raw));
-      k = skipKinds(this.toks, k + 1, ['filler', 'name']);
+    while (words.length < 4 && k < last && isNameWord(toks, k)) {
+      words.push(nameCase(toks[k].raw));
+      k = skipKinds(toks, k + 1, ['filler', 'name']);
     }
-    if (!words.length || !startsDigitRun(this.toks, k)) return null;
-    const phone = readPhone(this.toks, k, true);
-    if (!phone || skipFillers(this.toks, phone.next) !== this.toks.length) return null;
+    if (!words.length || k >= last || !startsDigitRun(toks, k)) return null;
+    const phone = readPhone(toks, k, true);
+    if (!phone || phone.next > last || skipFillers(toks, phone.next) < last) return null;
     this.emit({ type: 'customer', phone: phone.phone, name: words.join(' ') });
-    return this.toks.length;
+    return phone.next;
   }
 
   onPhrase({ entry, next }, i) {
@@ -487,7 +522,9 @@ class Reader {
       return m.next;
     }
     const field = this.nextEmptyField();
-    if (!field) {
+    // A lone "a half" or "paav" is the tail of a value that was not joined to
+    // its number, never a measurement of its own.
+    if (!field || m.value < 1) {
       this.skip(i, m.next);
       return m.next;
     }
@@ -516,6 +553,12 @@ class Reader {
     if (name === 'clear') {
       this.filled.clear();
       this.lastField = null;
+    }
+    // "same as last time" fills the card from the last order, so a bare
+    // number after it goes to a field that order did not have.
+    if (name === 'repeat' && this.previous) {
+      this.garment ??= GARMENTS[this.previous.garment] ? this.previous.garment : null;
+      for (const f of Object.keys(this.previous.measurements ?? {})) this.filled.add(f);
     }
     return next;
   }
@@ -618,8 +661,43 @@ class Reader {
  * @param {{ now?: Date, garment?: string|null, filled?: string[] }} [opts]
  * @returns {{ actions: object[], leftover: string[] }}
  */
-export function parseUtterance(text, { now = new Date(), garment = null, filled = [] } = {}) {
-  return new Reader(text, { now, garment, filled }).run();
+export function parseUtterance(text, { now = new Date(), garment = null, filled = [], previous = null } = {}) {
+  return new Reader(text, { now, garment, filled, previous }).run();
+}
+
+/**
+ * Read tokens that carry their place in a longer text (see tokenizeWithOffsets)
+ * and say where each piece came from. Same reading as parseUtterance.
+ *
+ * Actions are grouped into statements: the actions one phrase produced
+ * ("chest 40", "customer 98765 43210 Ramesh", "save"), with the character
+ * range of that phrase.
+ *
+ * @param {Array<{raw:string,norm:string,key:string,start:number,end:number,seg?:number}>} tokens
+ * @param {{ now?: Date, garment?: string|null, filled?: string[], previous?: object|null }} [opts]
+ * @returns {{ actions: object[], leftover: string[],
+ *   statements: { start:number, end:number, actions:object[] }[],
+ *   unread: { text:string, start:number, end:number }[] }}
+ */
+export function parseTokens(tokens, { now = new Date(), garment = null, filled = [], previous = null } = {}) {
+  const reader = new Reader(tokens, { now, garment, filled, previous });
+  const { actions, leftover } = reader.run();
+  const { toks, ranges, leftoverAt } = reader;
+  const statements = [];
+  actions.forEach((action, n) => {
+    const [from, to] = ranges[n];
+    const start = toks[from].start;
+    const end = toks[Math.max(from, to - 1)].end;
+    const last = statements[statements.length - 1];
+    if (last && last.from === from) last.actions.push(action);
+    else statements.push({ from, start, end, actions: [action] });
+  });
+  return {
+    actions,
+    leftover,
+    statements: statements.map(({ start, end, actions: list }) => ({ start, end, actions: list })),
+    unread: leftoverAt.map((k) => ({ text: toks[k].raw, start: toks[k].start, end: toks[k].end })),
+  };
 }
 
 /**

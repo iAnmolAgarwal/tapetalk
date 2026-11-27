@@ -211,8 +211,17 @@ function readWords(toks, i, now) {
  * @returns {{ date: string, next: number, weak: boolean } | null}
  */
 export function parseDate(tokens, start = 0, now = new Date()) {
-  const toks = tokens.map((t) => (typeof t === 'string' ? makeToken(t) : t));
-  if (!toks[start]) return null;
+  if (!tokens?.[start]) return null;
+  // A date phrase is a handful of words: read only that window of a long text.
+  const toks = tokens.slice(start, start + DATE_WINDOW).map((t) => (typeof t === 'string' ? makeToken(t) : t));
+  const found = readDate(toks, now);
+  return found && { ...found, next: found.next + start };
+}
+
+const DATE_WINDOW = 16;
+
+function readDate(toks, now) {
+  const start = 0;
   const today = startOfDay(now);
   const words = readWords(toks, start, today);
   if (words) return words;

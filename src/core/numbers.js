@@ -86,6 +86,51 @@ export function tokenize(text) {
   return s.split(/\s+/).filter(Boolean).map(makeToken);
 }
 
+/**
+ * A run of text that tokenize() never joins to its neighbours: a word, or a
+ * number with a spaced decimal point ("40. 5"), which tokenize() reads as one.
+ */
+const CHUNK = /(?:\d[ \t]*\.[ \t]*(?=\d(?!\d))|\S)+/gu;
+
+/**
+ * @typedef {Token & { start: number, end: number, seg: number }} PlacedToken
+ * start/end are character offsets into the text (end exclusive); seg counts
+ * the line breaks (pauses) before the token.
+ */
+
+/**
+ * tokenize(), with each token's place in the original text. A line break
+ * marks a pause between two stretches of speech; the tokens are the same as
+ * tokenize() gives for the whole text.
+ * @param {string} text
+ * @returns {PlacedToken[]}
+ */
+export function tokenizeWithOffsets(text) {
+  const src = String(text ?? '');
+  const out = [];
+  let seg = 0;
+  let last = 0;
+  for (const m of src.matchAll(CHUNK)) {
+    if (src.slice(last, m.index).includes('\n') && out.length) seg += 1;
+    last = m.index + m[0].length;
+    const toks = tokenize(m[0]);
+    // Place each token inside its chunk when the chunk's spelling allows it.
+    const plain = normalizeScript(m[0]);
+    const exact = plain.length === m[0].length;
+    let cursor = 0;
+    for (const tok of toks) {
+      const at = exact ? plain.indexOf(tok.raw, cursor) : -1;
+      if (at >= 0) {
+        cursor = at + tok.raw.length;
+        out.push({ ...tok, start: m.index + at, end: m.index + cursor, seg });
+      } else {
+        out.push({ ...tok, start: m.index, end: last, seg });
+      }
+    }
+  }
+  return out;
+}
+
 /** Accept either a Token or a bare string. */
 function asToken(t) {
   if (t == null) return null;
@@ -386,7 +431,17 @@ function readSuffix(toks, i) {
  * @returns {{ value: number, next: number } | null}
  */
 export function parseNumber(tokens, start = 0) {
-  const toks = tokens.map(asToken);
+  if (!tokens?.[start]) return null;
+  // A spoken number is never longer than a dozen words, so only that much
+  // is read; this keeps a long running transcript cheap to re-read.
+  const found = readNumber(tokens.slice(start, start + NUMBER_WINDOW).map(asToken));
+  return found && { value: found.value, next: found.next + start };
+}
+
+const NUMBER_WINDOW = 16;
+
+function readNumber(toks) {
+  const start = 0;
   const tok = toks[start];
   if (!tok) return null;
 
