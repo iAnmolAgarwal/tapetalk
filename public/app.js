@@ -1,5 +1,5 @@
 import { createListener, speak, canSpeak, speechSupported } from './speech.js';
-import { renderFlat, formatValue } from './flat.js';
+import { renderFlat, formatValue, withUnit, silhouette } from './flat.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -13,55 +13,69 @@ const store = {
 const TEXT = {
   en: {
     skip: 'Skip to the card', card: 'Card', register: 'Register', phone: 'Phone', name: 'Name',
-    h1: 'Hold the tape.', h2: 'Say the number.', note: 'Note', delivery: 'Delivery', readback: 'Read back',
-    new: 'New customer', print: 'Print card', save: 'Save', send: 'Send', undo: 'Undo', try: 'Try',
+    note: 'Note', delivery: 'Delivery', readback: 'Read back',
+    new: 'New customer', print: 'Print', save: 'Save', send: 'Send', undo: 'Undo', done: 'Done',
     typeLabel: 'Type what you would say', enter: 'Enter', close: 'Close', kbd: 'Type instead',
-    sayAgain: 'SAY AGAIN', saved: 'Saved', sent: 'Sent', from: 'From', noName: 'No name',
+    sayAgain: 'SAY AGAIN', saved: 'Saved', sent: 'Sent', noName: 'No name', find: 'Find a phone or name', findPh: 'Phone or name',
+    sendLabel: 'Send on WhatsApp', from: (n) => `From No. ${n}`,
     same: (g) => (g ? `Same as last ${g.toLowerCase()}` : 'Same as last time'),
-    typePh: 'Type a sentence', notePh: 'double pocket',
+    typePh: 'Type a sentence', notePh: 'hidden button',
     mic: {
       idle: 'Tap to speak', starting: 'Starting…', listening: 'Listening', paused: 'Reading aloud',
-      denied: 'Mic blocked', nomic: 'No mic found', unsupported: 'No speech in this browser', error: 'Speech offline',
+      denied: 'Mic blocked', nomic: 'No mic found', unsupported: 'No speech here', error: 'Speech offline',
     },
     micStart: 'Start listening', micStop: 'Stop listening',
     msg: {
-      savedAs: (n) => `Saved · No. ${n}`, updated: (n) => `Updated · No. ${n}`, already: (n) => `Already saved · No. ${n}`,
+      already: (n) => `Already saved · No. ${n}`,
       needPhone: 'Say or type the 10-digit phone first', needGarment: 'Choose the garment first',
       needNums: 'No measurements yet', keepOdd: (m) => `${m} Save again to keep it.`,
-      whatsapp: (p) => `WhatsApp · ${p}`, blocked: 'Open WhatsApp', notNumber: 'Type a number, like 40 or 17½',
+      blocked: 'Open WhatsApp', notNumber: 'Type a number, like 40 or 17½',
       loaded: (n, d) => `Copied card No. ${n} · ${d}`, noEarlier: (g) => `No earlier ${g.toLowerCase()} card`,
-      phoneDigits: 'Phone needs 10 digits', notSaved: (e) => `Not saved: ${e}`, empty: 'No cards yet', loadFail: 'Could not load the register',
+      phoneDigits: 'Phone needs 10 digits', notSaved: (e) => `Not saved: ${e}`, empty: 'No cards yet', none: 'No card matches', loadFail: 'Could not load the register',
     },
   },
   hi: {
     skip: 'कार्ड पर जाएँ', card: 'कार्ड', register: 'रजिस्टर', phone: 'फ़ोन', name: 'नाम',
-    h1: 'फीता पकड़िए।', h2: 'नाप बोलिए।', note: 'नोट', delivery: 'डिलीवरी', readback: 'सुनाएँ',
-    new: 'नया ग्राहक', print: 'कार्ड छापें', save: 'सेव', send: 'भेजें', undo: 'वापस', try: 'बोलकर देखें',
+    note: 'नोट', delivery: 'डिलीवरी', readback: 'सुनाएँ',
+    new: 'नया ग्राहक', print: 'छापें', save: 'सेव', send: 'भेजें', undo: 'वापस', done: 'ठीक',
     typeLabel: 'जो बोलते, वह लिखें', enter: 'डालें', close: 'बंद करें', kbd: 'लिखकर डालें',
-    sayAgain: 'फिर बोलिए', saved: 'सेव', sent: 'भेजा', from: 'पिछला', noName: 'बिना नाम',
+    sayAgain: 'फिर बोलिए', saved: 'सेव', sent: 'भेजा', noName: 'बिना नाम', find: 'फ़ोन या नाम खोजें', findPh: 'फ़ोन या नाम',
+    sendLabel: 'WhatsApp पर भेजें', from: (n) => `नं. ${n} से`,
     same: () => 'पिछली बार जैसा',
-    typePh: 'वाक्य लिखें', notePh: 'डबल पॉकेट',
+    typePh: 'वाक्य लिखें', notePh: 'छिपा बटन',
     mic: {
-      idle: 'बोलने के लिए दबाएँ', starting: 'शुरू हो रहा है…', listening: 'सुन रहा है', paused: 'पढ़कर सुना रहा है',
-      denied: 'माइक बंद है', nomic: 'माइक नहीं मिला', unsupported: 'इस ब्राउज़र में आवाज़ नहीं', error: 'आवाज़ सेवा बंद',
+      idle: 'दबाकर बोलिए', starting: 'शुरू हो रहा है…', listening: 'सुन रहा है', paused: 'सुना रहा है',
+      denied: 'माइक बंद है', nomic: 'माइक नहीं मिला', unsupported: 'यहाँ आवाज़ नहीं', error: 'आवाज़ सेवा बंद',
     },
     micStart: 'सुनना शुरू करें', micStop: 'सुनना बंद करें',
     msg: {
-      savedAs: (n) => `सेव हुआ · नं. ${n}`, updated: (n) => `बदला गया · नं. ${n}`, already: (n) => `पहले से सेव · नं. ${n}`,
+      already: (n) => `पहले से सेव · नं. ${n}`,
       needPhone: 'पहले 10 अंकों का फ़ोन नंबर', needGarment: 'पहले कपड़ा चुनिए',
       needNums: 'अभी कोई नाप नहीं', keepOdd: (m) => `${m} रखना हो तो फिर सेव करें।`,
-      whatsapp: (p) => `WhatsApp · ${p}`, blocked: 'WhatsApp खोलें', notNumber: 'नंबर लिखिए, जैसे 40 या 17½',
+      blocked: 'WhatsApp खोलें', notNumber: 'नंबर लिखिए, जैसे 40 या 17½',
       loaded: (n, d) => `कार्ड नं. ${n} से · ${d}`, noEarlier: () => 'इस कपड़े का पुराना कार्ड नहीं',
-      phoneDigits: 'फ़ोन में 10 अंक चाहिए', notSaved: (e) => `सेव नहीं हुआ: ${e}`, empty: 'अभी कोई कार्ड नहीं', loadFail: 'रजिस्टर नहीं खुला',
+      phoneDigits: 'फ़ोन में 10 अंक चाहिए', notSaved: (e) => `सेव नहीं हुआ: ${e}`, empty: 'अभी कोई कार्ड नहीं', none: 'कोई कार्ड नहीं मिला', loadFail: 'रजिस्टर नहीं खुला',
     },
   },
 };
 
+// Shorter names where the drawing has little room; the card's own names everywhere else.
+const SHORT = {
+  frontNeckDepth: { en: 'Front neck', hi: 'आगे गला' },
+  backNeckDepth: { en: 'Back neck', hi: 'पीछे गला' },
+  inseam: { en: 'Inseam', hi: 'इनसीम' },
+  underbust: { en: 'Under bust', hi: 'नीचे छाती' },
+};
+
+// One sentence to try, always the next step; tapping it says it.
 const EXAMPLES = {
-  customer: 'customer 98765 43210 Ramesh, shirt',
-  measures: 'chest 40 waist 34 shoulder 17 and a half sleeve 24 length 29 neck 15',
-  delivery: 'delivery Friday',
-  save: 'save',
+  customer: { en: 'customer 98765 43210 Ramesh, shirt', hi: 'ग्राहक 98765 43210 रमेश, शर्ट' },
+  shirt: { en: 'chest 40 waist 34 shoulder 17 and a half sleeve 24 length 29 neck 15', hi: 'छाती 40 कमर 34 कंधा साढ़े 17 बाजू 24 लंबाई 29 गला 15' },
+  kurta: { en: 'chest 40 waist 38 shoulder 18 sleeve 24 length 40 neck 15', hi: 'छाती 40 कमर 38 कंधा 18 बाजू 24 लंबाई 40 गला 15' },
+  pant: { en: 'waist 34 hip 40 length 41 thigh 24 knee 17 bottom 15 inseam 31 rise 11' },
+  salwar: { en: 'waist 34 hip 42 length 40 thigh 26 knee 22 bottom 14' },
+  blouse: { en: 'bust 34 under bust 30 waist 28 shoulder 14 armhole 16 sleeve 10 bicep 11 length 15 front neck 7 back neck 8' },
+  kameez: { en: 'chest 38 waist 33 hip 40 shoulder 15 sleeve 18 length 40 armhole 17 front neck 7 back neck 6' },
 };
 
 let core = null;
@@ -76,11 +90,13 @@ let flat = null;
 let listener = null;
 let busy = Promise.resolve();
 let confirmSig = null; // a card with odd values is saved only when save is asked twice
-let edit = null; // null | { kind: 'field', field } | { kind: 'note' }
+let editing = null; // field being edited in place
 let trayOpen = false;
-let choosing = false;
 let micState = 'idle';
-const heard = [];
+let line = null; // what the strip says: { kind, build, undoable }
+let guided = false; // following the examples one after another
+let thump = false; // the stamp lands on the next render
+let registerRows = [];
 
 const hi = () => lang === 'hi-IN';
 const T = () => (hi() ? TEXT.hi : TEXT.en);
@@ -98,8 +114,8 @@ function digits(text) {
   return d;
 }
 
-function fieldLabel(id) {
-  const l = core.FIELDS[id]?.label ?? { en: id, hi: id };
+function fieldLabel(id, short = false) {
+  const l = (short && SHORT[id]) || core.FIELDS[id]?.label || { en: id, hi: id };
   return hi() ? (l.hi || l.en) : l.en;
 }
 
@@ -128,6 +144,17 @@ function orderPayload(c = card) {
 
 const sigOf = () => JSON.stringify(orderPayload());
 const isFresh = () => Boolean(saved && saved.sig === sigOf());
+const hasNums = () => Object.keys(card.measurements || {}).length > 0;
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wide = () => innerWidth >= 1024;
+
+// Every standard row of the garment, a full phone number and nothing out of range.
+function isComplete() {
+  const g = core.GARMENTS[card.garment];
+  if (!g || digits(card.customer?.phone).length !== 10) return false;
+  if (!g.fields.every((f) => typeof card.measurements[f] === 'number')) return false;
+  return !(core.warnings(card) || []).length;
+}
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -144,19 +171,35 @@ async function api(path, options = {}) {
   return data;
 }
 
-/* ---------- the strip above the mic: what was heard, or what happened ---------- */
+/* ---------- the strip by the mic: what was just heard, or what needs doing ---------- */
 
-function strip(kind, build) {
-  const t = $('#toast');
-  const msg = $('#strip-msg');
-  msg.replaceChildren();
-  if (typeof build === 'string') msg.textContent = build;
-  else build(msg);
-  t.dataset.kind = kind;
-  t.hidden = false;
+function say(kind, build, undoable = false) {
+  line = { kind, build, undoable };
+  renderStrip();
 }
 
-function toast(message, kind = 'info') { strip(kind, message); }
+function toast(message, kind = 'info') { say(kind, message); }
+
+function quiet() { line = null; renderStrip(); }
+
+function renderStrip() {
+  const t = $('#toast');
+  const msg = $('#strip-msg');
+  const ex = exampleNow();
+  // While someone follows the examples, the next example stands where the heard line would.
+  const showExample = Boolean(ex) && (!line || (guided && (line.kind === 'heard')));
+  $('#example').hidden = !showExample;
+  $('#example-text').textContent = ex || '';
+  $('#example').lang = ex && /[ऀ-ॿ]/.test(ex) ? 'hi' : 'en';
+  if (!line || showExample) { t.hidden = true; return; }
+  msg.replaceChildren();
+  if (typeof line.build === 'string') msg.textContent = line.build;
+  else line.build(msg);
+  t.dataset.kind = line.kind;
+  t.hidden = false;
+  // Undo means one thing only: take back what was just heard.
+  $('#undo-btn').hidden = !(line.undoable && card.history?.length);
+}
 
 // The heard sentence, with any words that were not understood marked in the warning colour.
 function quoteInto(node, text, leftover, nothing) {
@@ -186,18 +229,6 @@ function quoteInto(node, text, leftover, nothing) {
   }
 }
 
-function addHeard(text, leftover, count) {
-  heard.unshift({ text, leftover, nothing: !count });
-  heard.length = Math.min(heard.length, 4);
-  const h = heard[0];
-  strip(h.nothing || h.leftover?.length ? 'lost' : 'heard', (n) => quoteInto(n, h.text, h.leftover, h.nothing));
-  $('#heard-list').replaceChildren(...heard.slice(1).map((e) => {
-    const li = document.createElement('li');
-    quoteInto(li, e.text, e.leftover, e.nothing);
-    return li;
-  }));
-}
-
 /* ---------- applying what was said ---------- */
 
 function changedFields(before, after) {
@@ -215,7 +246,7 @@ function commit(next, { flash = true } = {}) {
   if (before.customer?.phone !== card.customer?.phone || before.customer?.name !== card.customer?.name) extra.push('customer');
   if (before.deliveryDate !== card.deliveryDate) extra.push('delivery');
   if ((before.notes || []).length !== (card.notes || []).length) extra.push('notes');
-  if (before.garment !== card.garment) { extra.push('garment'); choosing = false; }
+  if (before.garment !== card.garment) extra.push('garment');
   render(flash ? [...changed, ...extra] : []);
   if (digits(before.customer?.phone) !== digits(card.customer?.phone)) {
     if (digits(before.customer?.phone)) earlier = null;
@@ -265,22 +296,30 @@ async function run(actions) {
 }
 
 function resetSession() {
-  saved = null; sentSig = null; known = null; earlier = null; confirmSig = null; choosing = false;
-  closeEdit();
+  saved = null; sentSig = null; known = null; earlier = null; confirmSig = null;
+  closeFieldEdit(false);
+  quiet();
 }
 
-function handleText(text) {
+function handleText(text, { fromExample = false } = {}) {
   const clean = String(text || '').trim();
   if (!clean || !core) return busy;
+  guided = fromExample;
   busy = busy.then(async () => {
     const { actions = [], leftover = [] } = core.parseUtterance(clean, { garment: card.garment, filled: Object.keys(card.measurements || {}), now: new Date() });
-    addHeard(clean, leftover, actions.length);
+    const histBefore = card.history?.length ?? 0;
+    const nothing = !actions.length;
+    say(nothing || leftover.length ? 'lost' : 'heard', (n) => quoteInto(n, clean, leftover, nothing));
     try {
       await run(actions);
     } catch (err) {
       toast(err.message || 'Something went wrong', 'warn');
     }
-    renderExamples();
+    // Undo is offered beside the sentence only when that sentence changed the card.
+    if (line && (line.kind === 'heard' || line.kind === 'lost')) {
+      line.undoable = (card.history?.length ?? 0) > histBefore && !actions.some((a) => isCmd(a, 'undo'));
+    }
+    renderStrip();
   });
   return busy;
 }
@@ -325,13 +364,15 @@ async function save() {
       try { order = await api(`/api/orders/${saved.id}`, { method: 'PUT', body: sig }); }
       catch (err) { if (err.status !== 404) throw err; }
     }
-    const updated = Boolean(order);
     if (!order) order = await api('/api/orders', { method: 'POST', body: sig });
     saved = { id: order.id, sig };
     store.set('tt.examples', 'done');
+    guided = false;
+    // The stamp says it; the strip goes quiet.
+    line = null;
+    thump = true;
+    trayOpen = false;
     render([]);
-    toast(updated ? m.updated(pad(order.id)) : m.savedAs(pad(order.id)), 'ok');
-    flashEl($('#stamp'));
     lookupCustomer(true);
     return saved;
   } catch (err) {
@@ -356,14 +397,14 @@ async function send() {
   if (!s) return;
   const url = whatsappUrl(s.id);
   sentSig = s.sig;
+  line = null;
   render([]);
   const w = window.open(url, '_blank');
   if (w) {
     try { w.opener = null; } catch { /* cross origin */ }
-    toast(m.whatsapp(prettyPhone(digits(card.customer.phone))), 'ok');
   } else {
     // Speech is not a click, so the browser may hold the new tab back: one tap opens it.
-    strip('warn', (n) => {
+    say('warn', (n) => {
       const a = document.createElement('a');
       a.href = url; a.target = '_blank'; a.rel = 'noopener';
       a.textContent = m.blocked;
@@ -401,70 +442,65 @@ async function lookupCustomer(force = false) {
   renderRepeat();
 }
 
-/* ---------- typing: a sentence, one value, or a note ---------- */
+/* ---------- editing a value in place, beside its line ---------- */
 
-function openEdit(next) {
-  edit = next;
-  renderTray();
-  const input = $('#say-input');
-  if (edit?.kind === 'field') {
-    const v = card.measurements[edit.field];
-    input.value = v === undefined ? '' : String(v);
-  } else input.value = '';
+function openFieldEdit(field) {
+  const form = $('#field-edit');
+  const input = $('#field-input');
+  const anchor = flat?.boxOf(field)?.isConnected ? flat.boxOf(field) : document.querySelector(`.mdim[data-dim="${field}"] .mdim-value`);
+  if (!anchor) return;
+  editing = field;
+  form.hidden = false;
+  const host = (form.offsetParent ?? $('#pattern')).getBoundingClientRect();
+  const r = anchor.getBoundingClientRect();
+  const w = Math.max(r.width + 8, 92);
+  const h = Math.max(r.height + 6, 44);
+  form.style.left = `${Math.round(Math.min(Math.max(r.left + r.width / 2 - w / 2 - host.left, 4), host.width - w - 52))}px`;
+  // Anchored at the box's top edge so the field's name above stays readable.
+  form.style.top = `${Math.round(r.top - 3 - host.top)}px`;
+  form.style.setProperty('--w', `${Math.round(w)}px`);
+  form.style.setProperty('--h', `${Math.round(h)}px`);
+  $('#field-name').textContent = fieldLabel(field);
+  const v = card.measurements[field];
+  input.value = v === undefined ? '' : formatValue(v);
+  input.setAttribute('aria-label', fieldLabel(field));
+  for (const n of document.querySelectorAll('[data-dim]')) n.classList.toggle('is-editing', n.dataset.dim === field);
   input.focus();
-  input.select?.();
+  input.select();
 }
 
-function closeEdit() {
-  edit = null;
-  if (core) renderTray();
+function closeFieldEdit(keep = true) {
+  if (!editing) return;
+  const field = editing;
+  const raw = $('#field-input').value.trim().replace('¼', '.25').replace('½', '.5').replace('¾', '.75').replace(/\s+/g, '');
+  editing = null;
+  $('#field-edit').hidden = true;
+  for (const n of document.querySelectorAll('.is-editing')) n.classList.remove('is-editing');
+  if (!keep || !raw) return;
+  const v = Number.parseFloat(raw);
+  if (!(Number.isFinite(v) && v > 0)) { toast(T().msg.notNumber, 'warn'); return; }
+  if (v === card.measurements[field]) return;
+  quiet();
+  apply([{ type: 'set', field, value: v }]);
 }
 
-function renderTray() {
-  const t = T();
-  const tray = trayOpen || edit !== null || micState === 'unsupported';
-  $('#console').dataset.tray = tray ? 'open' : 'closed';
-  $('#kbd').setAttribute('aria-expanded', String(tray));
-  const chip = $('#say-field');
-  const input = $('#say-input');
-  chip.hidden = !edit;
-  for (const n of document.querySelectorAll('[data-dim]')) n.classList.toggle('is-editing', edit?.kind === 'field' && n.dataset.dim === edit.field);
-  $('#say-x').hidden = !edit && !trayOpen;
-  if (edit?.kind === 'field') {
-    chip.textContent = fieldLabel(edit.field);
-    input.inputMode = 'decimal';
-    input.placeholder = '';
-  } else if (edit?.kind === 'note') {
-    chip.textContent = t.note;
-    input.inputMode = 'text';
-    input.placeholder = t.notePh;
-  } else {
-    input.inputMode = 'text';
-    input.placeholder = t.typePh;
-  }
-}
-
-function submitTyped() {
-  const input = $('#say-input');
-  const text = input.value.trim();
-  if (edit?.kind === 'field') {
-    const raw = text.replace('¼', '.25').replace('½', '.5').replace('¾', '.75').replace(/\s+/g, '');
-    const v = Number.parseFloat(raw);
-    if (!raw) { closeEdit(); return; }
-    if (!(Number.isFinite(v) && v > 0)) { toast(T().msg.notNumber, 'warn'); return; }
-    apply([{ type: 'set', field: edit.field, value: v }]);
-    input.value = '';
-    closeEdit();
-    return;
-  }
-  if (edit?.kind === 'note') {
-    if (text) apply([{ type: 'note', text }]);
-    input.value = '';
-    closeEdit();
-    return;
-  }
+function openNoteEdit() {
+  const f = $('#note-edit');
+  f.hidden = false;
+  $('#note-btn').hidden = true;
+  const input = $('#note-input');
+  input.placeholder = T().notePh;
   input.value = '';
-  handleText(text);
+  input.focus();
+}
+
+function closeNoteEdit(keep = true) {
+  const f = $('#note-edit');
+  if (f.hidden) return;
+  const text = $('#note-input').value.trim();
+  f.hidden = true;
+  $('#note-btn').hidden = false;
+  if (keep && text) apply([{ type: 'note', text }]);
 }
 
 /* ---------- rendering ---------- */
@@ -474,8 +510,8 @@ function fieldsOf(garment) {
 }
 
 // The garment's standard rows, then any other field that was spoken for this card.
-function rowIds(c = card) {
-  const base = c.garment ? fieldsOf(c.garment) : [];
+function rowIds(c = card, garment = c.garment) {
+  const base = garment ? fieldsOf(garment) : [];
   const extra = Object.keys(c.measurements || {}).filter((f) => !base.includes(f) && core.FIELDS[f]);
   return [...base, ...extra];
 }
@@ -488,6 +524,16 @@ function flashEl(el) {
   setTimeout(() => el.classList.remove('flash'), 1400);
 }
 
+// A long name shrinks to fit its line rather than being cut off.
+function fitInput(input, max, min = 14) {
+  input.style.fontSize = '';
+  let size = max;
+  while (size > min && input.scrollWidth > input.clientWidth + 1) {
+    size -= 1;
+    input.style.fontSize = `${size}px`;
+  }
+}
+
 function renderCustomer(changed) {
   const phoneEl = $('#cust-phone');
   const nameEl = $('#cust-name');
@@ -496,6 +542,7 @@ function renderCustomer(changed) {
   if (document.activeElement !== nameEl) nameEl.value = card.customer?.name || '';
   phoneEl.placeholder = T().phone;
   nameEl.placeholder = T().name;
+  fitInput(nameEl, parseFloat(getComputedStyle(phoneEl).fontSize) || 19);
   if (changed.includes('customer')) flashEl($('.cust'));
 }
 
@@ -503,15 +550,15 @@ function renderCustomer(changed) {
 function renderRepeat() {
   const btn = $('#repeat-btn');
   const phone = digits(card.customer?.phone);
-  const has = Object.keys(card.measurements || {}).length > 0;
   const g = card.garment;
   const orders = known && known.phone === phone ? known.orders || [] : [];
   const match = g ? orders.some((o) => o.garment === g) : orders.length > 0;
-  btn.hidden = has || !match;
+  btn.hidden = hasNums() || !match;
   $('#repeat-label').textContent = T().same(g ? garmentLabel(g) : '');
 }
 
-function renderChooser() {
+// Garment tabs along the top of the pattern paper: each shows its own outline.
+function renderTabs() {
   const wrap = $('#garments');
   const ids = Object.keys(core.GARMENTS);
   if (wrap.childElementCount !== ids.length) {
@@ -520,41 +567,44 @@ function renderChooser() {
       b.type = 'button';
       b.className = 'garment';
       b.dataset.garment = id;
+      const s = silhouette(id);
+      b.innerHTML = `<svg class="g-sil" viewBox="${s.viewBox}" aria-hidden="true"><path d="${s.d}"/></svg><span class="g-name"></span>`;
       b.addEventListener('click', () => {
-        if (card.garment === id) { choosing = false; render([]); return; }
+        if (card.garment === id) return;
+        quiet();
         apply([{ type: 'garment', garment: id }]);
       });
       return b;
     }));
   }
   for (const b of wrap.children) {
-    b.textContent = garmentLabel(b.dataset.garment);
-    b.lang = hi() ? 'hi' : 'en';
+    const n = b.querySelector('.g-name');
+    n.textContent = garmentLabel(b.dataset.garment);
+    n.lang = hi() ? 'hi' : 'en';
     b.setAttribute('aria-pressed', String(b.dataset.garment === card.garment));
   }
-  const open = !card.garment || choosing;
-  $('#choose').hidden = !open;
-  $('#choose').classList.toggle('is-over', Boolean(card.garment));
-  const empty = !card.garment && !Object.keys(card.measurements || {}).length && !digits(card.customer?.phone);
-  $('#headline').hidden = !(empty && store.get('tt.examples') !== 'done');
-  $('#garment-btn').setAttribute('aria-expanded', String(open && Boolean(card.garment)));
+  wrap.classList.toggle('is-open', !card.garment);
 }
 
 function renderDrawing(changed) {
-  const garment = card.garment;
+  const ghost = !card.garment;
+  const garment = card.garment || 'shirt';
   const svg = $('#flat');
-  const margin = $('#margin');
-  $('#pattern-bar').hidden = !garment;
-  svg.toggleAttribute('hidden', !garment || choosing);
-  if (!garment) { margin.hidden = true; flat = null; return; }
-
-  const fields = rowIds();
-  const labels = Object.fromEntries(fields.map((f) => [f, fieldLabel(f)]));
-  const key = `${garment}|${fields.join(',')}|${lang}`;
+  const fields = rowIds(card, garment);
+  const labels = Object.fromEntries(fields.map((f) => [f, fieldLabel(f, true)]));
+  const key = `${garment}|${fields.join(',')}|${lang}|${ghost}|${wide()}`;
   if (!flat || flat.key !== key) {
     flat = renderFlat(svg, garment, {
-      fieldIds: fields, labels, hindi: hi(), sayAgain: T().sayAgain,
-      onPick: (f) => openEdit({ kind: 'field', field: f }),
+      fieldIds: fields, standardIds: fieldsOf(garment), labels, hindi: hi(), sayAgain: T().sayAgain, ghost,
+      // Tapping a blank on the pencilled shirt starts a shirt card and opens that blank.
+      onPick: (f) => {
+        if (card.garment) { openFieldEdit(f); return; }
+        quiet();
+        apply([{ type: 'garment', garment: 'shirt' }]);
+        requestAnimationFrame(() => openFieldEdit(f));
+      },
+      wide,
+      maxHeight: () => (wide() ? Math.max(380, innerHeight - 350) : Math.max(320, innerHeight - 330)),
     });
     flat.key = key;
   }
@@ -564,10 +614,12 @@ function renderDrawing(changed) {
     for (const [f, v] of Object.entries(earlier.measurements || {})) before[f] = v;
   }
   flat.update(card.measurements, card.unit, changed, { warn, before });
+  svg.setAttribute('aria-label', ghost ? 'Measurements' : `${garmentLabel(garment)}, measurements`);
 
-  // Rows the drawing has no line for sit in the margin, written the same way.
-  const rest = fields.filter((f) => !flat.drawn.has(f));
-  margin.hidden = !rest.length || choosing;
+  // Rows the drawing cannot hold cleanly are written in the margin, as a ruled list.
+  const rest = ghost ? [] : fields.filter((f) => !flat.drawn.has(f));
+  const margin = $('#margin');
+  margin.hidden = !rest.length;
   margin.replaceChildren(...rest.map((f) => {
     const li = document.createElement('li');
     const b = document.createElement('button');
@@ -579,28 +631,29 @@ function renderDrawing(changed) {
     b.dataset.value = has ? formatValue(v) : '';
     b.classList.toggle('is-empty', !has);
     b.classList.toggle('is-warn', has && warn.has(f));
-    b.innerHTML = '<span class="mdim-name"></span><span class="mdim-rule" aria-hidden="true"></span><span class="mdim-old"></span><span class="mdim-value"></span>';
+    b.innerHTML = '<span class="mdim-name"></span><span class="mdim-old"></span><span class="mdim-value"></span>';
     b.querySelector('.mdim-name').textContent = fieldLabel(f);
     b.querySelector('.mdim-name').lang = hi() ? 'hi' : 'en';
     const was = before[f];
     b.querySelector('.mdim-old').textContent = has && typeof was === 'number' && was !== v ? formatValue(was) : '';
-    b.querySelector('.mdim-value').textContent = has ? formatValue(v) + (card.unit === 'cm' ? ' cm' : '″') : '—';
-    b.addEventListener('click', () => openEdit({ kind: 'field', field: f }));
+    b.querySelector('.mdim-value').textContent = has ? withUnit(v, card.unit) : '';
+    b.addEventListener('click', () => openFieldEdit(f));
     if (changed.includes(f) && has) flashEl(b);
     li.append(b);
     return li;
   }));
 
-  $('#garment-name').textContent = garmentLabel(garment);
-  $('#garment-name').lang = hi() ? 'hi' : 'en';
+  $('#paper-foot').hidden = ghost;
   const from = $('#from-tag');
-  from.hidden = !earlier || earlier.garment !== garment;
-  if (earlier) from.textContent = `${T().from} No. ${pad(earlier.id)}`;
+  from.hidden = !earlier || earlier.garment !== card.garment;
+  if (earlier) from.textContent = T().from(pad(earlier.id));
   for (const b of document.querySelectorAll('[data-unit]')) b.setAttribute('aria-pressed', String(b.dataset.unit === (card.unit || 'in')));
 }
 
 function renderStub(changed) {
   const t = T();
+  const started = Boolean(card.garment || digits(card.customer?.phone) || hasNums());
+  $('#stub').hidden = !started;
   const del = $('#delivery');
   del.value = card.deliveryDate || '';
   const dh = $('#delivery-human');
@@ -622,11 +675,20 @@ function renderStub(changed) {
   if (card.notes?.length) nb.setAttribute('aria-label', t.note); else nb.removeAttribute('aria-label');
 
   const fresh = isFresh();
+  const sent = Boolean(saved) && sentSig === saved.sig && fresh;
   const stamp = $('#stamp');
   stamp.hidden = !saved;
   stamp.classList.toggle('is-stale', Boolean(saved) && !fresh);
   $('#slip-no').textContent = saved ? `No. ${pad(saved.id)}` : '';
-  $('#stamp-state').textContent = saved && sentSig === saved.sig && fresh ? t.sent : t.saved;
+  $('#stamp-state').textContent = sent ? t.sent : t.saved;
+  if (thump && !reduced()) { stamp.classList.remove('thump'); void stamp.offsetWidth; stamp.classList.add('thump'); }
+  thump = false;
+  // Sent: the counterfoil is torn off along its perforation.
+  const slip = $('#slip');
+  if (sent && !slip.classList.contains('is-sent')) {
+    slip.classList.add('is-sent');
+    if (!reduced()) { slip.classList.remove('tearing'); void slip.offsetWidth; slip.classList.add('tearing'); }
+  } else if (!sent) slip.classList.remove('is-sent', 'tearing');
 
   const links = $('#stub-links');
   links.replaceChildren();
@@ -640,44 +702,44 @@ function renderStub(changed) {
     a.querySelector('span').textContent = t.print;
     links.append(a);
   }
-  const started = Boolean(card.garment || digits(card.customer?.phone) || Object.keys(card.measurements).length);
-  $('#stub-tools').hidden = !started;
 }
 
-const NEXT_ICON = { save: '#i-save', send: '#i-send', new: '#i-blank' };
+const NEXT_ICON = { save: '#i-save', send: '#i-chat', new: '#i-blank' };
 
-// One solid action at a time: Save once there are numbers, then Send, then New customer.
+// The one thing to do next. While the card is being filled it is the mic; once the card is
+// complete it is Save; after saving, Send; after sending, the next customer.
+function nextStep() {
+  if (!card.garment && !hasNums()) return null;
+  if (!hasNums()) return null;
+  if (isFresh()) return sentSig === saved.sig ? { cmd: 'new', solid: true } : { cmd: 'send', solid: true };
+  return { cmd: 'save', solid: isComplete() };
+}
+
 function renderNext() {
-  const btn = $('#next');
-  let cmd = null;
-  if (Object.keys(card.measurements || {}).length) {
-    if (!isFresh()) cmd = 'save';
-    else if (sentSig !== saved.sig) cmd = 'send';
-    else cmd = 'new';
+  const step = nextStep();
+  for (const btn of document.querySelectorAll('[data-next]')) {
+    btn.hidden = !step;
+    if (!step) continue;
+    btn.dataset.cmd = step.cmd;
+    btn.classList.toggle('is-quiet', !step.solid);
+    btn.querySelector('use').setAttribute('href', NEXT_ICON[step.cmd]);
+    btn.querySelector('.next-label').textContent = T()[step.cmd];
+    btn.lang = hi() ? 'hi' : 'en';
+    if (step.cmd === 'send') btn.setAttribute('aria-label', T().sendLabel); else btn.removeAttribute('aria-label');
   }
-  btn.hidden = !cmd;
-  if (!cmd) return;
-  btn.dataset.cmd = cmd;
-  btn.querySelector('use').setAttribute('href', NEXT_ICON[cmd]);
-  $('#next-label').textContent = T()[cmd];
-  btn.lang = hi() ? 'hi' : 'en';
+  // Exactly one solid thing: the mic, unless an action has taken over.
+  const primary = Boolean(step?.solid);
+  $('#mic-dock').classList.toggle('has-primary', primary);
+  $('.tool-new').hidden = step?.cmd === 'new';
 }
 
-function renderUndo() {
-  $('#undo-btn').hidden = !(card.history?.length);
-}
-
-// First visit on a wide screen: one sentence to try, always the next step of the flow.
-function renderExamples() {
-  const box = $('#examples');
-  if (store.get('tt.examples') === 'done' || !core) { box.hidden = true; return; }
-  let s = null;
-  if (!digits(card.customer?.phone) || !card.garment) s = EXAMPLES.customer;
-  else if (!Object.keys(card.measurements).length) s = EXAMPLES.measures;
-  else if (!card.deliveryDate) s = EXAMPLES.delivery;
-  else if (!saved) s = EXAMPLES.save;
-  box.hidden = !s;
-  $('#example').textContent = s || '';
+// First visit only, and only until the card is complete: the next sentence to try.
+function exampleNow() {
+  if (!core || !card || store.get('tt.examples') === 'done') return null;
+  const pick = (e) => (e ? (hi() && e.hi) || e.en : null);
+  if (!digits(card.customer?.phone) || !card.garment) return pick(EXAMPLES.customer);
+  if (!hasNums()) return pick(EXAMPLES[card.garment]);
+  return null;
 }
 
 function renderStatic() {
@@ -696,19 +758,26 @@ function renderStatic() {
   lb.textContent = hi() ? 'English' : 'हिंदी';
   lb.lang = hi() ? 'en' : 'hi';
   lb.setAttribute('aria-label', hi() ? 'Switch to English' : 'हिंदी में बदलें');
+  $('#say-input').placeholder = t.typePh;
+  $('#reg-search').placeholder = t.findPh;
   setMic(micState);
+}
+
+function renderTray() {
+  const open = trayOpen || micState === 'unsupported';
+  $('#console').dataset.tray = open ? 'open' : 'closed';
+  $('#kbd').setAttribute('aria-expanded', String(open));
 }
 
 function render(changed = []) {
   renderCustomer(changed);
   renderRepeat();
-  renderChooser();
+  renderTabs();
   renderDrawing(changed);
   renderStub(changed);
   renderNext();
-  renderUndo();
   renderTray();
-  renderExamples();
+  renderStrip();
 }
 
 /* ---------- mic ---------- */
@@ -732,7 +801,7 @@ function setLang(next) {
   document.documentElement.dataset.speech = next;
   listener?.setLang(next);
   renderStatic();
-  $('#toast').hidden = true;
+  line = null;
   if (card) { flat = null; render([]); }
   if (document.body.dataset.view === 'register') loadRegister();
 }
@@ -751,46 +820,61 @@ async function showView(name) {
   }
   window.scrollTo(0, 0);
   if (reg) await loadRegister();
+  else flat?.layout(true);
 }
 
 async function loadRegister() {
   const list = $('#register-list');
-  const t = T();
   try {
-    const orders = await api('/api/orders?limit=40');
-    if (!orders.length) {
-      const li = document.createElement('li');
-      li.className = 'register-empty';
-      li.textContent = t.msg.empty;
-      list.replaceChildren(li);
-      return;
-    }
-    list.replaceChildren(...orders.map((o) => {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = `/card/${o.id}`;
-      a.className = 'reg-row';
-      a.innerHTML = `<span class="reg-no"></span><span class="reg-who"><strong></strong><span class="reg-phone"></span></span>
-        <span class="reg-garment"></span><span class="reg-when"><span class="reg-made"></span><span class="reg-due"></span></span>`;
-      a.querySelector('.reg-no').textContent = pad(o.id);
-      a.querySelector('strong').textContent = o.customer?.name || t.noName;
-      a.querySelector('.reg-phone').textContent = prettyPhone(o.customer?.phone);
-      a.querySelector('.reg-garment').textContent = garmentLabel(o.garment);
-      a.querySelector('.reg-made').textContent = o.createdAt ? humanDate(o.createdAt, { day: 'numeric', month: 'short' }) : '';
-      const due = a.querySelector('.reg-due');
-      if (o.deliveryDate) {
-        due.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg><span></span>';
-        due.querySelector('span').textContent = humanDate(o.deliveryDate);
-      }
-      li.append(a);
-      return li;
-    }));
+    registerRows = await api('/api/orders?limit=60');
+    renderRegister();
   } catch {
     const li = document.createElement('li');
     li.className = 'register-empty';
-    li.textContent = t.msg.loadFail;
+    li.textContent = T().msg.loadFail;
     list.replaceChildren(li);
   }
+}
+
+function renderRegister() {
+  const list = $('#register-list');
+  const t = T();
+  const q = $('#reg-search').value.trim().toLowerCase();
+  const qd = digits(q);
+  const rows = registerRows.filter((o) => !q
+    || (qd && (o.customer?.phone || '').includes(qd))
+    || (o.customer?.name || '').toLowerCase().includes(q));
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.className = 'register-empty';
+    li.textContent = registerRows.length ? t.msg.none : t.msg.empty;
+    list.replaceChildren(li);
+    return;
+  }
+  list.replaceChildren(...rows.map((o) => {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = `/card/${o.id}`;
+    a.className = 'reg-row';
+    const s = silhouette(o.garment);
+    a.innerHTML = `<svg class="reg-sil" viewBox="${s.viewBox}" aria-hidden="true"><path d="${s.d}"/></svg>
+      <strong class="reg-who"></strong><span class="reg-meta"><span class="reg-phone"></span><span class="reg-garment"></span></span>
+      <span class="reg-due"></span><span class="reg-no"></span>`;
+    a.querySelector('.reg-no').textContent = `No. ${pad(o.id)}`;
+    a.querySelector('.reg-who').textContent = o.customer?.name || t.noName;
+    a.querySelector('.reg-phone').textContent = prettyPhone(o.customer?.phone);
+    a.querySelector('.reg-garment').textContent = garmentLabel(o.garment);
+    a.querySelector('.reg-garment').lang = hi() ? 'hi' : 'en';
+    const due = a.querySelector('.reg-due');
+    // Only the date that matters at the counter: when it is due.
+    if (o.deliveryDate) {
+      due.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg><span></span>';
+      due.querySelector('span').textContent = humanDate(o.deliveryDate);
+      due.setAttribute('aria-label', `${t.delivery} ${humanDate(o.deliveryDate)}`);
+    }
+    li.append(a);
+    return li;
+  }));
 }
 
 /* ---------- wiring ---------- */
@@ -801,24 +885,39 @@ function command(name) {
 }
 
 function wire() {
-  $('#say').addEventListener('submit', (e) => { e.preventDefault(); submitTyped(); });
-  $('#say-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeEdit(); } });
-  $('#say-x').addEventListener('click', () => { if (edit) closeEdit(); else { trayOpen = false; renderTray(); } });
+  $('#say').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $('#say-input');
+    const text = input.value;
+    input.value = '';
+    handleText(text);
+  });
+  $('#say-x').addEventListener('click', () => { trayOpen = false; renderTray(); });
   $('#kbd').addEventListener('click', () => {
-    trayOpen = !(trayOpen || edit);
-    edit = null;
+    trayOpen = !trayOpen;
     renderTray();
     if (trayOpen) $('#say-input').focus();
   });
 
+  // Editing a value in place.
+  const fe = $('#field-edit');
+  fe.addEventListener('submit', (e) => { e.preventDefault(); closeFieldEdit(true); });
+  $('#field-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeFieldEdit(false); } });
+  $('#field-input').addEventListener('blur', () => setTimeout(() => { if (editing && !fe.contains(document.activeElement)) closeFieldEdit(true); }, 0));
+  fe.querySelector('.field-ok').addEventListener('pointerdown', (e) => e.preventDefault());
+
+  // A note, written straight onto the stub.
+  $('#note-btn').addEventListener('click', openNoteEdit);
+  $('#note-edit').addEventListener('submit', (e) => { e.preventDefault(); closeNoteEdit(true); });
+  $('#note-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeNoteEdit(false); } });
+  $('#note-input').addEventListener('blur', () => closeNoteEdit(true));
+
   for (const b of document.querySelectorAll('[data-cmd]')) {
-    if (b.id === 'next') continue;
+    if (b.hasAttribute('data-next')) continue;
     b.addEventListener('click', () => command(b.dataset.cmd));
   }
-  $('#next').addEventListener('click', () => command($('#next').dataset.cmd));
+  for (const b of document.querySelectorAll('[data-next]')) b.addEventListener('click', () => command(b.dataset.cmd));
   $('#repeat-btn').addEventListener('click', () => { busy = busy.then(() => run([{ type: 'command', name: 'repeat' }])); });
-  $('#garment-btn').addEventListener('click', () => { choosing = !choosing; render([]); });
-  $('#note-btn').addEventListener('click', () => openEdit({ kind: 'note' }));
 
   const del = $('#delivery');
   del.addEventListener('click', (e) => {
@@ -835,6 +934,7 @@ function wire() {
     apply([{ type: 'customer', phone: d }]);
   });
   $('#cust-name').addEventListener('change', (e) => apply([{ type: 'customer', name: e.target.value.trim() }]));
+  $('#cust-name').addEventListener('input', (e) => fitInput(e.target, parseFloat(getComputedStyle($('#cust-phone')).fontSize) || 19));
 
   $('#mic').addEventListener('click', () => {
     if (!listener?.supported) return;
@@ -850,16 +950,17 @@ function wire() {
       document.getElementById(a.dataset.view)?.focus({ preventScroll: true });
     });
   }
+  $('#reg-search').addEventListener('input', renderRegister);
 
-  $('#example').addEventListener('click', (e) => handleText(e.currentTarget.textContent));
+  $('#example').addEventListener('click', () => handleText($('#example-text').textContent, { fromExample: true }));
 
   // The fixed dock on a phone grows and shrinks; keep the page's end clear of it.
   const ro = new ResizeObserver(() => {
     document.documentElement.style.setProperty('--dock-h', `${Math.ceil($('#console').getBoundingClientRect().height)}px`);
-    flat?.layout();
+    if (!editing) flat?.layout();
   });
   ro.observe($('#console'));
-  ro.observe($('#flat'));
+  ro.observe($('#drawing'));
 }
 
 async function boot() {
@@ -870,7 +971,6 @@ async function boot() {
     onState: setMic,
   });
   if (!speechSupported) setMic('unsupported');
-  setLang(lang);
 
   try {
     const [parse, cardMod, garments] = await Promise.all([
@@ -893,8 +993,8 @@ async function boot() {
     return;
   }
   card = core.emptyCard();
-  render([]);
-  document.fonts?.ready.then(() => flat?.layout());
+  setLang(lang);
+  document.fonts?.ready.then(() => flat?.layout(true));
   api('/api/config').then((c) => { if (c?.shopName) config = c; }).catch(() => {});
   if (location.hash === '#register') showView('register');
   document.body.classList.add('ready');

@@ -1,4 +1,6 @@
-import { renderFlat, formatValue } from './flat.js';
+import { renderFlat, withUnit } from './flat.js';
+
+const SHORT = { frontNeckDepth: 'Front neck', backNeckDepth: 'Back neck', inseam: 'Inseam', underbust: 'Under bust' };
 
 const root = document.getElementById('pc');
 document.getElementById('print').addEventListener('click', () => window.print());
@@ -41,7 +43,6 @@ async function load() {
   const g = garments[order.garment];
   const gl = g?.label ?? { en: order.garment, hi: '' };
   const unit = order.unit === 'cm' ? 'cm' : 'in';
-  const mark = unit === 'cm' ? ' cm' : '″';
   const ids = g ? [...g.fields, ...Object.keys(order.measurements).filter((f) => !g.fields.includes(f))] : Object.keys(order.measurements);
   const no = String(order.id).padStart(4, '0');
   const who = order.customer?.name || phone(order.customer?.phone);
@@ -56,7 +57,7 @@ async function load() {
     <div class="pc-paper">
       <span class="pc-unit">${unit === 'cm' ? 'cm' : 'inches'}</span>
       <span class="pc-garment">${esc(gl.en)}</span>
-      <svg class="flat" id="pc-flat" role="img" aria-label="${esc(gl.en)} measurements"></svg>
+      <div class="pc-draw"><svg class="flat" id="pc-flat" role="img" aria-label="${esc(gl.en)} measurements"></svg></div>
       <ul class="margin-dims" id="pc-margin"></ul>
     </div>
     <div class="stub pc-stub">
@@ -68,13 +69,19 @@ async function load() {
       </div>
     </div>`;
 
-  const labels = Object.fromEntries(ids.map((f) => [f, fields[f]?.label?.en ?? f]));
-  const flat = renderFlat(document.getElementById('pc-flat'), order.garment, { fieldIds: ids, labels });
+  const labels = Object.fromEntries(ids.map((f) => [f, SHORT[f] ?? fields[f]?.label?.en ?? f]));
+  const wideCard = () => innerWidth >= 700;
+  const flat = renderFlat(document.getElementById('pc-flat'), order.garment, {
+    fieldIds: ids, standardIds: g?.fields ?? ids, labels, wide: wideCard,
+    maxHeight: () => (wideCard() ? 560 : Math.max(380, innerHeight - 260)),
+  });
   flat.update(order.measurements, unit);
+  new ResizeObserver(() => flat.layout()).observe(document.querySelector('.pc-draw'));
+  document.fonts?.ready.then(() => flat.layout(true));
   const rest = ids.filter((f) => !flat.drawn.has(f) && order.measurements[f] !== undefined);
   const margin = document.getElementById('pc-margin');
   margin.hidden = !rest.length;
-  margin.innerHTML = rest.map((f) => `<li class="mdim"><span class="mdim-name">${esc(labels[f])}</span><span class="mdim-rule" aria-hidden="true"></span><span class="mdim-value">${esc(formatValue(order.measurements[f]) + mark)}</span></li>`).join('');
+  margin.innerHTML = rest.map((f) => `<li><span class="mdim"><span class="mdim-name">${esc(fields[f]?.label?.en ?? f)}</span><span class="mdim-value">${esc(withUnit(order.measurements[f], unit))}</span></span></li>`).join('');
 
   if (receiptText && /^\d{10}$/.test(order.customer?.phone || '')) {
     const text = receiptText(order, { shopName: shop, cardUrl: location.href });

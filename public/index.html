@@ -24,14 +24,16 @@
     <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
     <symbol id="i-blank" viewBox="0 0 24 24"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M15 3.5V7h3.5M9.5 13.5h5M12 11v5"/></symbol>
     <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3.5h10V9M7 17H4.5V9h15v8H17"/><path d="M7 14h10v6.5H7z"/></symbol>
-    <symbol id="i-send" viewBox="0 0 24 24"><path d="M3.5 11.5 20.5 4l-6 16.5-3-7z"/><path d="m11.5 13.5 9-9.5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M12 3.2a8.8 8.8 0 0 0-7.6 13.2L3.2 20.8l4.5-1.2A8.8 8.8 0 1 0 12 3.2z"/><path d="M9.1 8.2c.4-.4.9-.4 1.1.1l.7 1.6c.1.3 0 .6-.2.8l-.5.5c.6 1.2 1.5 2.1 2.7 2.7l.5-.5c.2-.2.5-.3.8-.2l1.6.7c.5.2.5.7.1 1.1l-.7.7c-.6.6-1.6.7-2.4.3a9.5 9.5 0 0 1-4.6-4.6c-.4-.8-.3-1.8.3-2.4z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19.5 7"/></symbol>
     <symbol id="i-enter" viewBox="0 0 24 24"><path d="M19.5 5v7.5H6"/><path d="m9.5 8.5-4 4 4 4"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6.5 4.5 11 9 15.5"/><path d="M4.5 11H15a4.5 4.5 0 0 1 0 9h-3"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M10 6.5 4.5 12l5.5 5.5M4.5 12h15"/></symbol>
     <symbol id="i-ledger" viewBox="0 0 24 24"><path d="M5.5 3.5h13v17h-13z"/><path d="M9 3.5v17M11.5 8h4.5M11.5 11.5h4.5M11.5 15h4.5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="12" rx="1"/><path d="M15.5 8.5V4.5h-11v12h4"/></symbol>
+    <symbol id="i-say" viewBox="0 0 24 24"><path d="M5 9.5v5M9 7v10M13 4.5v15M17 8v8M21 10.5v3"/></symbol>
   </svg>
 
   <a class="skip" href="#card" data-i18n="skip">Skip to the card</a>
@@ -59,12 +61,13 @@
         <button type="button" class="strip-undo" id="undo-btn" data-cmd="undo" hidden><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg><span data-i18n="undo">Undo</span></button>
       </div>
 
+      <button type="button" class="example" id="example" hidden><svg class="ico" aria-hidden="true"><use href="#i-say"/></svg><q id="example-text"></q></button>
+
       <form class="say" id="say" autocomplete="off">
-        <span class="say-field" id="say-field" hidden></span>
         <label for="say-input" class="visually-hidden" data-i18n="typeLabel">Type what you would say</label>
         <input id="say-input" name="say" type="text" enterkeyhint="go" spellcheck="false">
         <button type="submit" class="say-go" aria-label="Enter" data-i18n-aria="enter"><svg class="ico" aria-hidden="true"><use href="#i-enter"/></svg></button>
-        <button type="button" class="say-x" id="say-x" aria-label="Close" data-i18n-aria="close" hidden><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <button type="button" class="say-x" id="say-x" aria-label="Close" data-i18n-aria="close"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       </form>
 
       <div class="dock" id="mic-dock">
@@ -77,58 +80,49 @@
           <p class="interim" id="interim" aria-live="off"></p>
         </div>
         <button type="button" class="kbd" id="kbd" aria-expanded="false" aria-controls="say" aria-label="Type instead" data-i18n-aria="kbd"><svg class="ico" aria-hidden="true"><use href="#i-kbd"/></svg></button>
-        <button type="button" class="next" id="next" hidden><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg><span id="next-label">Save</span></button>
-      </div>
-
-      <ol class="heard-list" id="heard-list" aria-label="Heard earlier"></ol>
-
-      <div class="try" id="examples" hidden>
-        <span class="try-head" data-i18n="try">Try</span>
-        <button type="button" class="example" id="example"></button>
+        <button type="button" class="next" id="next" data-next hidden><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg><span class="next-label">Save</span></button>
       </div>
     </section>
 
     <section id="card" class="view view-card" aria-label="Measurement card" tabindex="-1">
       <article class="slip" id="slip">
-        <div class="cust">
-          <label class="cust-field cust-phone">
-            <svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>
-            <span class="visually-hidden" data-i18n="phone">Phone</span>
-            <input id="cust-phone" type="tel" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="Phone">
-          </label>
-          <label class="cust-field cust-name">
-            <svg class="ico" aria-hidden="true"><use href="#i-person"/></svg>
-            <span class="visually-hidden" data-i18n="name">Name</span>
-            <input id="cust-name" type="text" autocomplete="off" maxlength="100" placeholder="Name">
-          </label>
-          <button type="button" class="repeat" id="repeat-btn" hidden><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg><span id="repeat-label">Same as last time</span></button>
+        <div class="sheet">
+          <div class="cust">
+            <label class="cust-field cust-phone">
+              <svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>
+              <span class="visually-hidden" data-i18n="phone">Phone</span>
+              <input id="cust-phone" type="tel" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="Phone">
+            </label>
+            <label class="cust-field cust-name">
+              <svg class="ico" aria-hidden="true"><use href="#i-person"/></svg>
+              <span class="visually-hidden" data-i18n="name">Name</span>
+              <input id="cust-name" type="text" autocomplete="off" maxlength="100" placeholder="Name">
+            </label>
+            <button type="button" class="repeat" id="repeat-btn" hidden><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg><span id="repeat-label">Same as last time</span></button>
+          </div>
+
+          <figure class="pattern" id="pattern">
+            <div class="tabs" role="group" aria-label="Garment" id="garments"></div>
+            <div class="drawing" id="drawing">
+              <svg class="flat" id="flat" role="group" aria-label="Measurements"></svg>
+              <form class="field-edit" id="field-edit" autocomplete="off" hidden>
+                <label class="visually-hidden" for="field-input" id="field-name">Value</label>
+                <input id="field-input" type="text" inputmode="decimal" enterkeyhint="done" spellcheck="false">
+                <button type="submit" class="field-ok" aria-label="Done" data-i18n-aria="done"><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg></button>
+              </form>
+            </div>
+            <ul class="margin-dims" id="margin" hidden></ul>
+            <div class="paper-foot" id="paper-foot" hidden>
+              <span class="from-tag" id="from-tag" hidden></span>
+              <div class="unit" role="group" aria-label="Unit">
+                <button type="button" data-unit="in" aria-pressed="true">in</button>
+                <button type="button" data-unit="cm" aria-pressed="false">cm</button>
+              </div>
+            </div>
+          </figure>
         </div>
 
-        <figure class="pattern" id="pattern">
-          <div class="pattern-bar" id="pattern-bar" hidden>
-            <button type="button" class="garment-btn" id="garment-btn" aria-expanded="false" aria-controls="choose">
-              <span id="garment-name">Shirt</span><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>
-            </button>
-            <span class="from-tag" id="from-tag" hidden></span>
-            <div class="unit" role="group" aria-label="Unit">
-              <button type="button" data-unit="in" aria-pressed="true">in</button>
-              <button type="button" data-unit="cm" aria-pressed="false">cm</button>
-            </div>
-          </div>
-
-          <div class="choose" id="choose">
-            <h1 class="headline" id="headline" hidden>
-              <span class="h-line" data-i18n="h1">Hold the tape.</span>
-              <span class="h-line h-tape"><span class="tape-word" data-i18n="h2">Say the number.</span></span>
-            </h1>
-            <div class="garments" role="group" aria-label="Garment" id="garments"></div>
-          </div>
-
-          <svg class="flat" id="flat" role="group" aria-label="Measurements" hidden></svg>
-          <ul class="margin-dims" id="margin" hidden></ul>
-        </figure>
-
-        <div class="stub" id="stub">
+        <div class="stub" id="stub" hidden>
           <div class="perf" aria-hidden="true"></div>
           <div class="stub-body">
             <div class="stub-main">
@@ -137,24 +131,36 @@
                 <input id="delivery" type="date" class="date-proxy">
               </label>
               <ul class="notes-list" id="notes-list"></ul>
+              <form class="note-edit" id="note-edit" autocomplete="off" hidden>
+                <label class="visually-hidden" for="note-input" data-i18n="note">Note</label>
+                <input id="note-input" type="text" maxlength="80" enterkeyhint="done">
+              </form>
               <button type="button" class="chip-btn note-btn" id="note-btn"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="note">Note</span></button>
             </div>
             <div class="stamp" id="stamp" hidden>
               <span class="stamp-state" id="stamp-state">Saved</span>
               <span class="slip-no" id="slip-no"></span>
             </div>
-            <div class="stub-tools" id="stub-tools" hidden>
+            <div class="stub-tools" id="stub-tools">
               <button type="button" class="tool" data-cmd="readback"><svg class="ico" aria-hidden="true"><use href="#i-speaker"/></svg><span data-i18n="readback">Read back</span></button>
-              <button type="button" class="tool" data-cmd="new"><svg class="ico" aria-hidden="true"><use href="#i-blank"/></svg><span data-i18n="new">New customer</span></button>
               <span class="stub-links" id="stub-links"></span>
+              <button type="button" class="tool tool-new" data-cmd="new"><svg class="ico" aria-hidden="true"><use href="#i-blank"/></svg><span data-i18n="new">New customer</span></button>
             </div>
+            <button type="button" class="next next-stub" id="next-stub" data-next hidden><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg><span class="next-label">Save</span></button>
           </div>
         </div>
       </article>
     </section>
 
     <section id="register" class="view view-register" aria-labelledby="register-head" hidden tabindex="-1">
-      <h2 id="register-head" class="register-head" data-i18n="register">Register</h2>
+      <div class="register-top">
+        <h2 id="register-head" class="register-head" data-i18n="register">Register</h2>
+        <label class="reg-search">
+          <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+          <span class="visually-hidden" data-i18n="find">Find a phone or name</span>
+          <input id="reg-search" type="search" inputmode="search" autocomplete="off" placeholder="Phone or name">
+        </label>
+      </div>
       <ol class="register-list" id="register-list"></ol>
     </section>
   </main>
