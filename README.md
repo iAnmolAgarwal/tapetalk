@@ -142,7 +142,7 @@ flowchart LR
 - 313 tests on Node's built-in test runner, in 13 files under [`test/`](test). They cover numbers in English and Hindi in both scripts, every demo sentence above, corrections, undo, dates, mishearings, the transcript replay with pauses and rewrites, the API, input validation, and the speech routes (rate limit, daily limit, no key, a failing upstream service). Run them with `npm test`.
 - Every demo sentence was run through the real page in headless Chrome at phone width (390 px) and laptop width (1,440 px), with screenshots checked after each step. The screenshots in this README come from those runs.
 - The streaming speech path was checked against the live ElevenLabs service with recorded English and Hindi clips of a computer voice. A pause between "inseam" and "16" still gave inseam 16.
-- A full order was spoken into a real laptop microphone in Chrome, with corrections and pauses, and the card filled correctly as the words arrived.
+- A full order was spoken into a real laptop microphone in Chrome, and again on a phone through the live link, with corrections and pauses. Both times the card filled correctly as the words arrived.
 
 **Not yet checked:**
 
