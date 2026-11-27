@@ -7,7 +7,8 @@
  */
 
 import { FIELDS, GARMENTS, resolveField } from './garments.js';
-import { tokenize, parseNumber, digitValue } from './numbers.js';
+import { tokenize, makeToken, parseNumber, digitValue } from './numbers.js';
+import { MISHEARING_LOOKUP, NOT_AFTER_NUMBER, NUMBER_CONFUSIONS } from './mishear.js';
 import { parseDate, dayOfMonth } from './dates.js';
 
 // ---------------------------------------------------------------------------
@@ -133,6 +134,53 @@ function skipKinds(toks, i, kinds) {
 }
 
 const skipFillers = (toks, i) => skipKinds(toks, i, ['filler']);
+
+/**
+ * Rewrite misheard field and number words, only where a field word is
+ * expected: a misheard field word must be followed by a number, and a
+ * misheard number word must follow a field word and end the value.
+ */
+function repairMishearings(toks) {
+  const out = [];
+  let afterField = false;
+  // A misheard number word that closes the value: last word, or before a unit,
+  // a field word or "and a half". Before a real number it is just a filler.
+  const confusionEnds = (j) => {
+    if (!NUMBER_CONFUSIONS[toks[j]?.norm]) return false;
+    if (!toks[j + 1]) return true;
+    const kind = kindAt(toks, j + 1);
+    return kind === 'field' || kind === 'unit' || toks[j + 1].norm === 'and';
+  };
+  const numberAt = (j) => confusionEnds(j) || Boolean(parseNumber(toks, skipFillers(toks, j)));
+  for (let i = 0; i < toks.length; i += 1) {
+    const tok = toks[i];
+    const lastIsNumber = out.length > 0 && Boolean(parseNumber(out, out.length - 1));
+    const two = toks[i + 1] ? `${tok.norm} ${toks[i + 1].norm}` : null;
+    const target = (two && MISHEARING_LOOKUP.get(two)) || MISHEARING_LOOKUP.get(tok.norm);
+    const width = two && MISHEARING_LOOKUP.has(two) ? 2 : 1;
+    if (target && !(lastIsNumber && NOT_AFTER_NUMBER.has(tok.norm)) && numberAt(i + width)) {
+      out.push(makeToken(target));
+      i += width - 1;
+      afterField = true;
+      continue;
+    }
+    if (afterField && confusionEnds(i)) {
+      out.push(makeToken(NUMBER_CONFUSIONS[tok.norm]));
+      afterField = false;
+      continue;
+    }
+    const m = matchPhrase(toks, i);
+    if (m?.entry.kind === 'field') {
+      out.push(...toks.slice(i, m.next));
+      i = m.next - 1;
+      afterField = true;
+      continue;
+    }
+    out.push(tok);
+    afterField = false;
+  }
+  return out;
+}
 
 // ---------------------------------------------------------------------------
 // Pieces of an utterance
@@ -280,7 +328,7 @@ function startsDigitRun(toks, i) {
 
 class Reader {
   constructor(text, { now, garment, filled }) {
-    this.toks = tokenize(text);
+    this.toks = repairMishearings(tokenize(text));
     this.now = now;
     this.garment = GARMENTS[garment] ? garment : null;
     this.filled = new Set(filled ?? []);
@@ -572,4 +620,26 @@ class Reader {
  */
 export function parseUtterance(text, { now = new Date(), garment = null, filled = [] } = {}) {
   return new Reader(text, { now, garment, filled }).run();
+}
+
+/**
+ * Pick the best of a recogniser's alternatives for one utterance: the one
+ * whose reading leaves the fewest words unexplained. Ties go to the earlier
+ * (higher ranked) candidate.
+ *
+ * @param {string[]} alternatives candidate transcripts, best first
+ * @param {{ now?: Date, garment?: string|null, filled?: string[] }} [ctx] same options as parseUtterance
+ * @returns {string|undefined}
+ */
+export function bestTranscript(alternatives, ctx = {}) {
+  let best;
+  let bestLeft = Infinity;
+  for (const text of alternatives ?? []) {
+    const left = parseUtterance(text, ctx).leftover.length;
+    if (left < bestLeft) {
+      best = text;
+      bestLeft = left;
+    }
+  }
+  return best;
 }
