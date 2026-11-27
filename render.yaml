@@ -2,7 +2,7 @@
 # so they reset when the service restarts; that is fine for a demo.
 services:
   - type: web
-    name: tape-talk
+    name: tapetalk
     runtime: docker
     plan: free
     region: singapore

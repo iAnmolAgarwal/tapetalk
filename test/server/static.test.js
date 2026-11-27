@@ -37,7 +37,7 @@ test('path traversal is refused', async () => {
     const res = await fetch(base + p);
     assert.ok(res.status === 404 || res.status === 400, `${p} gave ${res.status}`);
     const text = await res.text();
-    assert.ok(!text.includes('"tape-talk"'), `${p} leaked a file`);
+    assert.ok(!text.includes('"tapetalk"'), `${p} leaked a file`);
   }
 });
 
