@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://tape-talk.onrender.com"><img src="https://img.shields.io/badge/live-try%20it%20in%20the%20browser-4d7c0f" alt="Live app"></a>
-  <img src="https://img.shields.io/badge/tests-290%20passing-4B5563" alt="290 tests pass">
+  <img src="https://img.shields.io/badge/tests-313%20passing-4B5563" alt="313 tests pass">
   <img src="https://img.shields.io/badge/npm%20dependencies-0-111827" alt="No npm dependencies">
   <img src="https://img.shields.io/badge/starts%20with-docker%20compose%20up-2563EB" alt="Starts with docker compose up">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-all%20rights%20reserved-9CA3AF" alt="All rights reserved"></a>
@@ -139,13 +139,13 @@ flowchart LR
 
 ## Quality
 
-- 290 tests on Node's built-in test runner, in 11 files under [`test/`](test). They cover numbers in English and Hindi in both scripts, every demo sentence above, corrections, undo, dates, mishearings, the transcript replay with pauses and rewrites, the API, input validation, and the speech routes (rate limit, daily limit, no key, a failing upstream service). Run them with `npm test`.
+- 313 tests on Node's built-in test runner, in 13 files under [`test/`](test). They cover numbers in English and Hindi in both scripts, every demo sentence above, corrections, undo, dates, mishearings, the transcript replay with pauses and rewrites, the API, input validation, and the speech routes (rate limit, daily limit, no key, a failing upstream service). Run them with `npm test`.
 - Every demo sentence was run through the real page in headless Chrome at phone width (390 px) and laptop width (1,440 px), with screenshots checked after each step. The screenshots in this README come from those runs.
 - The streaming speech path was checked against the live ElevenLabs service with recorded English and Hindi clips of a computer voice. A pause between "inseam" and "16" still gave inseam 16.
+- A full order was spoken into a real laptop microphone in Chrome, with corrections and pauses, and the card filled correctly as the words arrived.
 
 **Not yet checked:**
 
-- No tailor has used Tape Talk yet. The problem described above comes from how paper registers are kept, not from a study.
 - Accuracy with a real microphone in a noisy shop, with sewing machines running, has not been measured.
 - Hindi speech recognition on Android Chrome has not been confirmed on a real phone.
 - WhatsApp gives no delivery or read confirmation for a message opened through a link.
