@@ -33,6 +33,7 @@
     <symbol id="i-ledger" viewBox="0 0 24 24"><path d="M5.5 3.5h13v17h-13z"/><path d="M9 3.5v17M11.5 8h4.5M11.5 11.5h4.5M11.5 15h4.5"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="12" rx="1"/><path d="M15.5 8.5V4.5h-11v12h4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
     <symbol id="i-say" viewBox="0 0 24 24"><path d="M5 9.5v5M9 7v10M13 4.5v15M17 8v8M21 10.5v3"/></symbol>
   </svg>
 
@@ -61,7 +62,7 @@
         <button type="button" class="strip-undo" id="undo-btn" data-cmd="undo" hidden><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg><span data-i18n="undo">Undo</span></button>
       </div>
 
-      <button type="button" class="example" id="example" hidden><svg class="ico" aria-hidden="true"><use href="#i-say"/></svg><q id="example-text"></q></button>
+      <button type="button" class="example" id="example" hidden><span class="play" aria-hidden="true"><svg class="ico"><use href="#i-play"/></svg></span><q id="example-text"></q></button>
 
       <form class="say" id="say" autocomplete="off">
         <label for="say-input" class="visually-hidden" data-i18n="typeLabel">Type what you would say</label>
@@ -106,7 +107,7 @@
             <div class="drawing" id="drawing">
               <svg class="flat" id="flat" role="group" aria-label="Measurements"></svg>
               <form class="field-edit" id="field-edit" autocomplete="off" hidden>
-                <label class="visually-hidden" for="field-input" id="field-name">Value</label>
+                <label class="fe-name" for="field-input" id="field-name">Value</label>
                 <input id="field-input" type="text" inputmode="decimal" enterkeyhint="done" spellcheck="false">
                 <button type="submit" class="field-ok" aria-label="Done" data-i18n-aria="done"><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg></button>
               </form>

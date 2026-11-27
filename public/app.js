@@ -17,7 +17,7 @@ const TEXT = {
     new: 'New customer', print: 'Print', save: 'Save', send: 'Send', undo: 'Undo', done: 'Done',
     typeLabel: 'Type what you would say', enter: 'Enter', close: 'Close', kbd: 'Type instead',
     sayAgain: 'SAY AGAIN', saved: 'Saved', sent: 'Sent', noName: 'No name', find: 'Find a phone or name', findPh: 'Phone or name',
-    sendLabel: 'Send on WhatsApp', from: (n) => `From No. ${n}`,
+    sendLabel: 'Send on WhatsApp', due: 'due', from: (n) => `From No. ${n}`,
     same: (g) => (g ? `Same as last ${g.toLowerCase()}` : 'Same as last time'),
     typePh: 'Type a sentence', notePh: 'hidden button',
     mic: {
@@ -30,7 +30,7 @@ const TEXT = {
       needPhone: 'Say or type the 10-digit phone first', needGarment: 'Choose the garment first',
       needNums: 'No measurements yet', keepOdd: (m) => `${m} Save again to keep it.`,
       blocked: 'Open WhatsApp', notNumber: 'Type a number, like 40 or 17½',
-      loaded: (n, d) => `Copied card No. ${n} · ${d}`, noEarlier: (g) => `No earlier ${g.toLowerCase()} card`,
+      loaded: (n) => `Copied from No. ${n}`, noEarlier: (g) => `No earlier ${g.toLowerCase()} card`,
       phoneDigits: 'Phone needs 10 digits', notSaved: (e) => `Not saved: ${e}`, empty: 'No cards yet', none: 'No card matches', loadFail: 'Could not load the register',
     },
   },
@@ -40,7 +40,7 @@ const TEXT = {
     new: 'नया ग्राहक', print: 'छापें', save: 'सेव', send: 'भेजें', undo: 'वापस', done: 'ठीक',
     typeLabel: 'जो बोलते, वह लिखें', enter: 'डालें', close: 'बंद करें', kbd: 'लिखकर डालें',
     sayAgain: 'फिर बोलिए', saved: 'सेव', sent: 'भेजा', noName: 'बिना नाम', find: 'फ़ोन या नाम खोजें', findPh: 'फ़ोन या नाम',
-    sendLabel: 'WhatsApp पर भेजें', from: (n) => `नं. ${n} से`,
+    sendLabel: 'WhatsApp पर भेजें', due: 'देना है', from: (n) => `नं. ${n} से`,
     same: () => 'पिछली बार जैसा',
     typePh: 'वाक्य लिखें', notePh: 'छिपा बटन',
     mic: {
@@ -53,7 +53,7 @@ const TEXT = {
       needPhone: 'पहले 10 अंकों का फ़ोन नंबर', needGarment: 'पहले कपड़ा चुनिए',
       needNums: 'अभी कोई नाप नहीं', keepOdd: (m) => `${m} रखना हो तो फिर सेव करें।`,
       blocked: 'WhatsApp खोलें', notNumber: 'नंबर लिखिए, जैसे 40 या 17½',
-      loaded: (n, d) => `कार्ड नं. ${n} से · ${d}`, noEarlier: () => 'इस कपड़े का पुराना कार्ड नहीं',
+      loaded: (n) => `नं. ${n} से कॉपी`, noEarlier: () => 'इस कपड़े का पुराना कार्ड नहीं',
       phoneDigits: 'फ़ोन में 10 अंक चाहिए', notSaved: (e) => `सेव नहीं हुआ: ${e}`, empty: 'अभी कोई कार्ड नहीं', none: 'कोई कार्ड नहीं मिला', loadFail: 'रजिस्टर नहीं खुला',
     },
   },
@@ -147,6 +147,8 @@ const isFresh = () => Boolean(saved && saved.sig === sigOf());
 const hasNums = () => Object.keys(card.measurements || {}).length > 0;
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wide = () => innerWidth >= 1024;
+// Where the drawing starts on the page, read with the page scrolled to the top.
+const drawingTop = () => { const d = $('#drawing'); return d ? d.getBoundingClientRect().top + scrollY : 300; };
 
 // Every standard row of the garment, a full phone number and nothing out of range.
 function isComplete() {
@@ -336,7 +338,7 @@ async function fetchPrevious(pending) {
   try {
     const order = await api(`/api/customers/${phone}/last?garment=${encodeURIComponent(garment)}`);
     earlier = { id: order.id, garment: order.garment, unit: order.unit, measurements: order.measurements };
-    toast(m.loaded(pad(order.id), humanDate(order.createdAt, { day: 'numeric', month: 'short' })));
+    toast(m.loaded(pad(order.id)));
     return { garment: order.garment, unit: order.unit, measurements: order.measurements };
   } catch (err) {
     toast(err.status === 404 ? m.noEarlier(garmentLabel(garment)) : err.message, 'warn');
@@ -453,16 +455,16 @@ function openFieldEdit(field) {
   form.hidden = false;
   const host = (form.offsetParent ?? $('#pattern')).getBoundingClientRect();
   const r = anchor.getBoundingClientRect();
-  const w = Math.max(r.width + 8, 92);
-  const h = Math.max(r.height + 6, 44);
-  form.style.left = `${Math.round(Math.min(Math.max(r.left + r.width / 2 - w / 2 - host.left, 4), host.width - w - 52))}px`;
-  // Anchored at the box's top edge so the field's name above stays readable.
-  form.style.top = `${Math.round(r.top - 3 - host.top)}px`;
+  const w = Math.max(r.width + 8, 72);
+  // The editor carries the field's own name, so it may sit right over the label it replaces.
+  $('#field-name').textContent = fieldLabel(field, true);
+  $('#field-name').lang = hi() ? 'hi' : 'en';
   form.style.setProperty('--w', `${Math.round(w)}px`);
-  form.style.setProperty('--h', `${Math.round(h)}px`);
-  $('#field-name').textContent = fieldLabel(field);
+  const fw = form.offsetWidth; const fh = form.offsetHeight;
+  form.style.left = `${Math.round(Math.min(Math.max(r.left + r.width / 2 - fw / 2 - host.left, 4), host.width - fw - 4))}px`;
+  form.style.top = `${Math.round(Math.max(r.top + r.height / 2 - fh / 2 - host.top, 0))}px`;
   const v = card.measurements[field];
-  input.value = v === undefined ? '' : formatValue(v);
+  input.value = v === undefined ? '' : formatValue(v, card.unit);
   input.setAttribute('aria-label', fieldLabel(field));
   for (const n of document.querySelectorAll('[data-dim]')) n.classList.toggle('is-editing', n.dataset.dim === field);
   input.focus();
@@ -604,7 +606,8 @@ function renderDrawing(changed) {
         requestAnimationFrame(() => openFieldEdit(f));
       },
       wide,
-      maxHeight: () => (wide() ? Math.max(380, innerHeight - 350) : Math.max(320, innerHeight - 330)),
+      // Laptop: the drawing fills the paper down to the bottom of the window.
+      maxHeight: () => (wide() ? Math.max(440, innerHeight - drawingTop() - 40) : Math.max(320, innerHeight - 330)),
     });
     flat.key = key;
   }
@@ -628,14 +631,14 @@ function renderDrawing(changed) {
     b.dataset.dim = f;
     const v = card.measurements[f];
     const has = typeof v === 'number';
-    b.dataset.value = has ? formatValue(v) : '';
+    b.dataset.value = has ? formatValue(v, card.unit) : '';
     b.classList.toggle('is-empty', !has);
     b.classList.toggle('is-warn', has && warn.has(f));
     b.innerHTML = '<span class="mdim-name"></span><span class="mdim-old"></span><span class="mdim-value"></span>';
     b.querySelector('.mdim-name').textContent = fieldLabel(f);
     b.querySelector('.mdim-name').lang = hi() ? 'hi' : 'en';
     const was = before[f];
-    b.querySelector('.mdim-old').textContent = has && typeof was === 'number' && was !== v ? formatValue(was) : '';
+    b.querySelector('.mdim-old').textContent = has && typeof was === 'number' && was !== v ? formatValue(was, card.unit) : '';
     b.querySelector('.mdim-value').textContent = has ? withUnit(v, card.unit) : '';
     b.addEventListener('click', () => openFieldEdit(f));
     if (changed.includes(f) && has) flashEl(b);
@@ -669,10 +672,6 @@ function renderStub(changed) {
     return li;
   }));
   if (changed.includes('notes')) flashEl(notes.lastElementChild);
-  // With notes on the card, the add button shrinks to its plus sign beside them.
-  const nb = $('#note-btn');
-  nb.classList.toggle('is-compact', Boolean(card.notes?.length));
-  if (card.notes?.length) nb.setAttribute('aria-label', t.note); else nb.removeAttribute('aria-label');
 
   const fresh = isFresh();
   const sent = Boolean(saved) && sentSig === saved.sig && fresh;
@@ -857,10 +856,11 @@ function renderRegister() {
     a.href = `/card/${o.id}`;
     a.className = 'reg-row';
     const s = silhouette(o.garment);
-    a.innerHTML = `<svg class="reg-sil" viewBox="${s.viewBox}" aria-hidden="true"><path d="${s.d}"/></svg>
-      <strong class="reg-who"></strong><span class="reg-meta"><span class="reg-phone"></span><span class="reg-garment"></span></span>
-      <span class="reg-due"></span><span class="reg-no"></span>`;
-    a.querySelector('.reg-no').textContent = `No. ${pad(o.id)}`;
+    a.innerHTML = `<span class="reg-no"><span>No.</span><b></b></span><strong class="reg-who"></strong>
+      <span class="reg-meta"><svg class="reg-sil" viewBox="${s.viewBox}" aria-hidden="true"><path d="${s.d}"/></svg><span class="reg-garment"></span><span class="reg-phone"></span></span>
+      <span class="reg-due"></span>`;
+    a.querySelector('.reg-no b').textContent = pad(o.id);
+    a.querySelector('.reg-no').setAttribute('aria-label', `No. ${pad(o.id)}`);
     a.querySelector('.reg-who').textContent = o.customer?.name || t.noName;
     a.querySelector('.reg-phone').textContent = prettyPhone(o.customer?.phone);
     a.querySelector('.reg-garment').textContent = garmentLabel(o.garment);
@@ -868,8 +868,10 @@ function renderRegister() {
     const due = a.querySelector('.reg-due');
     // Only the date that matters at the counter: when it is due.
     if (o.deliveryDate) {
-      due.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg><span></span>';
-      due.querySelector('span').textContent = humanDate(o.deliveryDate);
+      due.innerHTML = '<span class="reg-due-k"></span><span class="reg-due-d"></span>';
+      due.querySelector('.reg-due-k').textContent = t.due;
+      due.querySelector('.reg-due-k').lang = hi() ? 'hi' : 'en';
+      due.querySelector('.reg-due-d').textContent = humanDate(o.deliveryDate);
       due.setAttribute('aria-label', `${t.delivery} ${humanDate(o.deliveryDate)}`);
     }
     li.append(a);

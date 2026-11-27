@@ -359,11 +359,11 @@ function blouse(m, u, k = 1, S = sizesFor(false), hindi = false, present = null)
       { field: 'frontNeckDepth', a: [-t.off(10), 0], b: [-t.off(10), fd - 3], cand: ['start-l', 'start', 'start-l:i', 'left'], ext: [[[-nh - 2, 0], [nh + 2, 0]]], dashedExt: true },
       { field: 'backNeckDepth', a: [t.off(10), 0], b: [t.off(10), bd - 3], cand: ['start-r', 'start', 'start-r:i', 'right'] },
       over('shoulder', t.above(0, 1), [-sh, sy], [sh, sy], ['on', 'on@.3', 'on@.7', 'above', 'on:i']),
-      across('bust', side, by, ['start', 'end', 'on:i', 'on', 'start:i', 'end:i']),
+      across('bust', side, by, ['on@.3', 'on@.7', 'on', 'start', 'end', 'on:i']),
       across('underbust', side, Math.min(L - 6, Math.max(uby - 8, by + t.row)), ['on', 'on@.3', 'on@.7', 'end', 'start', 'on:i', 'start:i']),
-      hdim('waist', L + 6 + t.off(22), -wh, wh, ['on', 'on:i', 'below', 'start', 'end'], { ext: [[[-wh, L + 4], [-wh, L + 12 + t.off(22)]], [[wh, L + 4], [wh, L + 12 + t.off(22)]]] }),
+      hdim('waist', L + 6 + t.off(18 + S.name * 1.35 + S.value * 0.73), -wh, wh, ['on', 'on@.3', 'below', 'start', 'end'], { ext: [[[-wh, L + 4], [-wh, L + 12 + t.off(18 + S.name * 1.35 + S.value * 0.73)]], [[wh, L + 4], [wh, L + 12 + t.off(18 + S.name * 1.35 + S.value * 0.73)]]] }),
       alongSleeve('sleeve', mir(SP), mir(s.CO), out, t.off(20)),
-      lengthDim('length', Math.max(s.CO[0], bh) + t.off(30), 0, L + 6, nh, 6),
+      lengthDim('length', Math.max(s.CO[0], bh) + t.off(30), 0, L + 6, nh, 6, ['on@.75', 'on@.85', 'on', 'right']),
       { ...sleeveEnd('bicep', s, t.off(14)), cand: ['end', 'start', 'below', 'end:i', 'right'] },
       { ...armholeDim('armhole', SP, [sh - 6, (sy + ay) / 2], UA, 1, t.off(12)), cand: ['on@.6', 'far@.35~62,-40', 'far@.35~76,-26', 'on@.6:i'] },
     ],
@@ -452,9 +452,10 @@ export function silhouette(garment) {
 
 /* ---------- writing values ---------- */
 
-// Format 17.5 as 17½ the way it is written on a card.
-export function formatValue(value) {
+// Format 17.5 as 17½ the way it is written on a card; centimetres as decimals (96.5).
+export function formatValue(value, u = 'in') {
   if (value === undefined || value === null || Number.isNaN(value)) return '';
+  if (u === 'cm') return String(Math.round(value * 10) / 10);
   const whole = Math.floor(value);
   const frac = Math.round((value - whole) * 100) / 100;
   const glyph = { 0.25: '¼', 0.5: '½', 0.75: '¾' }[frac];
@@ -463,8 +464,8 @@ export function formatValue(value) {
   return String(Math.round(value * 100) / 100);
 }
 
-// Inches carry the ″ mark; centimetres carry none (the in/cm switch says it once).
-export const withUnit = (v, u) => formatValue(v) + (u === 'cm' ? '' : '″');
+// Inches carry the ″ mark; centimetres carry "cm".
+export const withUnit = (v, u) => formatValue(v, u) + (u === 'cm' ? ' cm' : '″');
 
 function el(name, attrs = {}, parent) {
   const node = document.createElementNS(SVG_NS, name);
@@ -476,7 +477,7 @@ function el(name, attrs = {}, parent) {
 // Sizes in screen pixels; the drawing converts them to its own units so every garment is drawn with the same hand.
 function sizesFor(wide) {
   return wide
-    ? { name: 12, value: 21, old: 14, warn: 11, arrow: 9, gap: 5, pad: 3, boxPadX: 7 }
+    ? { name: 13.5, value: 22, old: 15, warn: 12, arrow: 9, gap: 5, pad: 3.5, boxPadX: 7 }
     : { name: 10.5, value: 17, old: 12.5, warn: 10, arrow: 8, gap: 4, pad: 2.5, boxPadX: 5 };
 }
 
@@ -548,7 +549,7 @@ export function renderFlat(svg, garment, opts = {}) {
     sample(outline, 1);
     detailEls.forEach((n) => sample(n, 0.08));
     hiddenEls.forEach((n) => sample(n, 0.15));
-    for (const [x, y] of geo.buttons) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) obs.push([x + dx * px(3.5), y + dy * px(3.5), 0.1, null, 'shape']);
+    for (const [x, y] of geo.buttons) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) obs.push([x + dx * px(4), y + dy * px(4), 0.3, null, 'shape']);
 
     // Seam allowance: the outline offset outward by a constant distance on screen.
     const poly = [];
@@ -619,8 +620,8 @@ export function renderFlat(svg, garment, opts = {}) {
       const was = state.before[f];
       // The earlier card's value stays on the name row, slashed; a value just corrected is
       // slashed in chalk inside its own box and fades as the new one is written in.
-      const old = has && typeof was === 'number' && was !== v ? formatValue(was) : '';
-      const fixed = has && state.transient[f] !== undefined ? withUnit(state.transient[f], state.unit) : '';
+      const old = has && typeof was === 'number' && was !== v ? formatValue(was, state.unit) : '';
+      const fixed = has && !bad && state.transient[f] !== undefined ? withUnit(state.transient[f], state.unit).replace(' cm', '') : '';
 
       const lab = el('g', { class: 'label', 'data-dim': f }, layer);
       const knock = el('rect', { class: 'knock' }, lab);
@@ -631,8 +632,11 @@ export function renderFlat(svg, garment, opts = {}) {
       if (oldEl) oldEl.textContent = old;
       const box = el('rect', { class: 'vbox', rx: px(2) }, lab);
       const val = el('text', { class: 'lb-value', 'dominant-baseline': 'central', 'text-anchor': 'middle', 'font-size': px(S.value) }, lab);
-      val.textContent = has ? withUnit(v, state.unit) : '';
-      const warn = bad ? el('text', { class: 'lb-warn', 'dominant-baseline': 'central', 'font-size': px(S.warn * (hindi ? 1.15 : 1)) }, lab) : null;
+      if (has && state.unit === 'cm') {
+        val.textContent = formatValue(v, 'cm');
+        el('tspan', { class: 'lb-unit', dx: px(2), 'font-size': px(S.value * 0.56) }, val).textContent = 'cm';
+      } else val.textContent = has ? withUnit(v, state.unit) : '';
+      const warn = bad ? el('text', { class: 'lb-warn', 'dominant-baseline': 'central', 'text-anchor': 'middle', 'font-size': px(S.warn * (hindi ? 1.15 : 1)) }, lab) : null;
       if (warn) warn.textContent = sayAgain;
 
       const nameW = name.getBBox().width;
@@ -642,21 +646,21 @@ export function renderFlat(svg, garment, opts = {}) {
       const nameH = px(S.name * (hindi ? 1.55 : 1.3));
       const boxH = px(S.value * 1.45);
       const boxW = Math.max(valW + 2 * px(S.boxPadX), px(S.value * 2.3));
-      // "Say again" rides on the name row, so a warning never makes a label taller.
-      const warnH = 0;
+      // "Say again" sits on its own row under the box, clear of the name and the line.
       const g2 = px(2);
-      const rowW = nameW + (oldEl ? px(6) + oldW : 0) + (warn ? px(7) + warnW : 0);
+      const warnH = warn ? g2 + px(S.warn * (hindi ? 1.7 : 1.35)) : 0;
+      const rowW = nameW + (oldEl ? px(6) + oldW : 0);
 
       const forms = {
         // stacked: name row above the value box
-        s: { w: Math.max(rowW, boxW), h: nameH + g2 + boxH },
+        s: { w: Math.max(rowW, boxW, warnW), h: nameH + g2 + boxH + warnH },
         // inline: name row then the value box on one line
-        i: { w: rowW + px(6) + boxW, h: Math.max(nameH, boxH) },
+        i: { w: Math.max(rowW + px(6) + boxW, warnW), h: Math.max(nameH, boxH) + warnH },
       };
 
       // Where the box centre sits inside the label for a form and alignment.
       const boxAt = (form, align, w) => {
-        if (form === 'i') return [rowW + px(6) + boxW / 2, Math.max(nameH, boxH) / 2];
+        if (form === 'i') return [w - boxW / 2, Math.max(nameH, boxH) / 2];
         const x = align === 'left' ? boxW / 2 : align === 'right' ? w - boxW / 2 : w / 2;
         return [x, nameH + g2 + boxH / 2];
       };
@@ -748,7 +752,7 @@ export function renderFlat(svg, garment, opts = {}) {
       box.setAttribute('width', r1(boxW)); box.setAttribute('height', r1(boxH));
       val.setAttribute('x', r1(bcx)); val.setAttribute('y', r1(bcy + px(1)));
       let nx; let ny;
-      if (c.form === 'i') { nx = c.x0; ny = bcy; }
+      if (c.form === 'i') { nx = c.x0 + c.w - boxW - px(6) - rowW; ny = bcy; }
       else {
         ny = c.y0 + nameH / 2;
         nx = c.align === 'left' ? c.x0 : c.align === 'right' ? c.x0 + c.w - rowW : c.x0 + (c.w - rowW) / 2;
@@ -761,8 +765,12 @@ export function renderFlat(svg, garment, opts = {}) {
         el('line', { class: 'lb-strike', x1: ox - px(2), y1: ny + px(S.old * 0.45), x2: ox + oldW + px(2), y2: ny - px(S.old * 0.45) }, lab);
       }
       if (warn) {
-        warn.setAttribute('x', r1(nx + rowW - warnW));
-        warn.setAttribute('y', r1(ny));
+        const wx = Math.min(Math.max(bcx, c.x0 + warnW / 2), c.x0 + c.w - warnW / 2);
+        warn.setAttribute('x', r1(wx));
+        warn.setAttribute('y', r1(bcy + boxH / 2 + warnH / 2 + g2 / 2));
+        // One clean strike through a value that cannot be right; the number stays readable.
+        const vw = val.getBBox().width;
+        el('line', { class: 'lb-void', x1: bcx - vw / 2 - px(2), y1: bcy + px(1), x2: bcx + vw / 2 + px(2), y2: bcy + px(1) }, lab);
       }
       if (fixed) {
         val.classList.add('is-rewritten');
@@ -784,8 +792,8 @@ export function renderFlat(svg, garment, opts = {}) {
         node.classList.toggle('is-warn', bad);
         node.classList.toggle('is-changed', Boolean(old));
       }
-      lab.dataset.value = has ? formatValue(v) : '';
-      lab.setAttribute('aria-label', `${labels[f] ?? f} ${has ? formatValue(v) + (state.unit === 'cm' ? ' cm' : ' in') : '—'}${bad ? `, ${sayAgain}` : ''}`);
+      lab.dataset.value = has ? formatValue(v, state.unit) : '';
+      lab.setAttribute('aria-label', `${labels[f] ?? f} ${has ? formatValue(v, state.unit) + (state.unit === 'cm' ? ' cm' : ' in') : '—'}${bad ? `, ${sayAgain}` : ''}`);
     }
     return { paint, hits, failed, frame };
   }
