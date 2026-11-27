@@ -8,6 +8,7 @@ services:
     environment:
       # Passed through from the host only when it is set there
       - ELEVENLABS_API_KEY
+      - ELEVENLABS_REALTIME_MODEL
       - TRANSCRIBE_DAILY_LIMIT
     restart: unless-stopped
     healthcheck:

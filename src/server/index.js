@@ -5,7 +5,7 @@ import { openDb } from './db.js';
 import { matchRoute } from './routes.js';
 import { createStatic } from './static.js';
 import { HttpError } from './validate.js';
-import { handleTranscribe, createTranscribeState } from './transcribe.js';
+import { handleTranscribe, handleSpeechToken, createTranscribeState } from './transcribe.js';
 
 const MAX_BODY = 100 * 1024;
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -17,6 +17,7 @@ export function loadConfig(env = process.env) {
     shopName: env.SHOP_NAME || 'Tape Talk Tailors',
     elevenLabsKey: env.ELEVENLABS_API_KEY || '',
     elevenLabsBaseUrl: env.ELEVENLABS_BASE_URL || '',
+    elevenLabsRealtimeModel: env.ELEVENLABS_REALTIME_MODEL || '',
     transcribeDailyLimit: Number(env.TRANSCRIBE_DAILY_LIMIT) > 0 ? Number(env.TRANSCRIBE_DAILY_LIMIT) : 2000,
   };
 }
@@ -73,6 +74,12 @@ export function createApp(config = loadConfig()) {
       if (url.pathname === '/api/transcribe') {
         if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
         const [status, payload] = await handleTranscribe(req, url, config, transcribeState);
+        return sendJson(res, status, payload);
+      }
+
+      if (url.pathname === '/api/speech-token') {
+        if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
+        const [status, payload] = await handleSpeechToken(req, url, config, transcribeState);
         return sendJson(res, status, payload);
       }
 

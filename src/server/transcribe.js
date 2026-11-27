@@ -162,3 +162,95 @@ export async function handleTranscribe(req, url, config, state) {
   if (typeof data?.text !== 'string') throw new HttpError(502, 'Speech service sent no text');
   return [200, { text: data.text.trim(), engine: 'elevenlabs' }];
 }
+
+// ---------------------------------------------------------------------------
+// Streaming speech: a single-use token so the page can open the realtime
+// socket itself while the API key stays on the server.
+// ---------------------------------------------------------------------------
+
+const DEFAULT_REALTIME_MODEL = 'scribe_v2_realtime';
+/** The service's tokens expire 15 minutes after they are made and work once. */
+const TOKEN_LIFETIME_S = 15 * 60;
+/** Longest session one token opens; the page asks for a new token after that. */
+export const SESSION_MAX_S = 10 * 60;
+/** Realtime sessions accept at most 1000 characters of key terms in all. */
+const REALTIME_KEYTERM_CHARS = 1000;
+export const REALTIME_SAMPLE_RATE = 16_000;
+
+/**
+ * Key terms for a realtime session: every field's and garment's own name
+ * first (so none is cut off by the cap), then the upload list, kept within
+ * the realtime limits of 100 terms and 1000 characters.
+ * @param {'en'|'hi'} lang
+ * @returns {string[]}
+ */
+export function realtimeKeyterms(lang) {
+  const names = [...Object.values(FIELDS), ...Object.values(GARMENTS)]
+    .flatMap((x) => (lang === 'hi' ? [x.label.en.toLowerCase(), x.label.hi] : [x.label.en.toLowerCase()]))
+    .filter(usable);
+  const out = [];
+  let total = 0;
+  for (const term of new Set([...names, ...keyterms(lang)])) {
+    if (out.length >= 100 || total + term.length > REALTIME_KEYTERM_CHARS) break;
+    out.push(term);
+    total += term.length;
+  }
+  return out;
+}
+
+/** The socket address with every setting except the token, which the page adds. */
+export function realtimeUrl(config, lang) {
+  const base = (config.elevenLabsBaseUrl || DEFAULT_BASE_URL).replace(/^http/, 'ws').replace(/\/+$/, '');
+  const q = new URLSearchParams({
+    model_id: config.elevenLabsRealtimeModel || DEFAULT_REALTIME_MODEL,
+    audio_format: `pcm_${REALTIME_SAMPLE_RATE}`,
+    language_code: lang,
+    commit_strategy: 'vad',
+    vad_silence_threshold_secs: '0.8',
+  });
+  for (const term of realtimeKeyterms(lang)) q.append('keyterms', term);
+  return `${base}/v1/speech-to-text/realtime?${q}`;
+}
+
+/**
+ * POST /api/speech-token?lang=en|hi: `{ token, expiresIn, model, url, sampleRate }`.
+ * Counts against the same per-visitor and daily limits as /api/transcribe.
+ * Returns [status, payload].
+ */
+export async function handleSpeechToken(req, url, config, state) {
+  req.resume();
+  if (!config.elevenLabsKey) return [503, { error: 'key not set', engine: 'browser' }];
+  const lang = url.searchParams.get('lang') === 'hi' ? 'hi' : 'en';
+  const now = Date.now();
+  if (!takeRateSlot(state, clientIp(req), now)) throw new HttpError(429, 'Too many requests, try again in a few minutes');
+  if (!takeDailySlot(state, config.transcribeDailyLimit ?? DEFAULT_DAILY_LIMIT, now)) {
+    return [503, { error: 'daily limit reached', engine: 'browser' }];
+  }
+
+  const base = config.elevenLabsBaseUrl || DEFAULT_BASE_URL;
+  let upstream;
+  try {
+    upstream = await fetch(`${base}/v1/single-use-token/realtime_scribe?max_session_duration_seconds=${SESSION_MAX_S}`, {
+      method: 'POST',
+      headers: { 'xi-api-key': config.elevenLabsKey },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+  } catch (err) {
+    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    throw new HttpError(502, timedOut ? 'Speech service timed out' : 'Speech service unreachable');
+  }
+  if (!upstream.ok) {
+    await upstream.arrayBuffer().catch(() => {});
+    throw new HttpError(502, `Speech service error (${upstream.status})`);
+  }
+  const data = await upstream.json().catch(() => null);
+  if (typeof data?.token !== 'string' || !data.token) throw new HttpError(502, 'Speech service sent no token');
+  return [200, {
+    token: data.token,
+    expiresIn: TOKEN_LIFETIME_S,
+    model: config.elevenLabsRealtimeModel || DEFAULT_REALTIME_MODEL,
+    url: realtimeUrl(config, lang),
+    sampleRate: REALTIME_SAMPLE_RATE,
+    maxSession: SESSION_MAX_S,
+  }];
+}
