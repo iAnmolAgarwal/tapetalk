@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Tape Talk</title>
-  <meta name="description" content="A tailor says the measurements while holding the tape; the customer's card fills itself, is saved under their phone number and goes out on WhatsApp.">
+  <meta name="description" content="Say the measurements while holding the tape; the customer's card fills itself and goes out on WhatsApp.">
   <meta name="theme-color" content="#efe9dc">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,8 +13,28 @@
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
-<body>
-  <a class="skip" href="#card">Skip to the card</a>
+<body data-view="card">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></symbol>
+    <symbol id="i-kbd" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M6 13.5h1M17 13.5h1M9 14h6"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M10.5 18.5h3"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-blank" viewBox="0 0 24 24"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M15 3.5V7h3.5M9.5 13.5h5M12 11v5"/></symbol>
+    <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3.5h10V9M7 17H4.5V9h15v8H17"/><path d="M7 14h10v6.5H7z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M3.5 11.5 20.5 4l-6 16.5-3-7z"/><path d="m11.5 13.5 9-9.5"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19.5 7"/></symbol>
+    <symbol id="i-enter" viewBox="0 0 24 24"><path d="M19.5 5v7.5H6"/><path d="m9.5 8.5-4 4 4 4"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6.5 4.5 11 9 15.5"/><path d="M4.5 11H15a4.5 4.5 0 0 1 0 9h-3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M10 6.5 4.5 12l5.5 5.5M4.5 12h15"/></symbol>
+    <symbol id="i-ledger" viewBox="0 0 24 24"><path d="M5.5 3.5h13v17h-13z"/><path d="M9 3.5v17M11.5 8h4.5M11.5 11.5h4.5M11.5 15h4.5"/></symbol>
+  </svg>
+
+  <a class="skip" href="#card" data-i18n="skip">Skip to the card</a>
 
   <header class="topbar">
     <a class="brand" href="/" aria-label="Tape Talk, home">
@@ -26,162 +46,117 @@
       <span>Tape Talk</span>
     </a>
     <nav class="views-nav" aria-label="Views">
-      <a href="#card" data-view="card" aria-current="page" class="nav-card">Card</a>
-      <a href="#register" data-view="register">Register</a>
+      <a href="#card" data-view="card" class="nav-card"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg><span data-i18n="card">Card</span></a>
+      <a href="#register" data-view="register" class="nav-register"><svg class="ico" aria-hidden="true"><use href="#i-ledger"/></svg><span data-i18n="register">Register</span></a>
     </nav>
-    <div class="lang" role="group" aria-label="Speech language">
-      <button type="button" data-lang="en-IN" aria-pressed="true">English</button>
-      <button type="button" data-lang="hi-IN" aria-pressed="false" lang="hi">हिंदी</button>
-    </div>
+    <button type="button" class="lang-btn" id="lang-btn" data-lang="hi-IN" lang="hi" aria-label="हिंदी में बदलें">हिंदी</button>
   </header>
 
   <main class="layout">
-    <div class="col-a">
-      <section class="intro" aria-labelledby="headline">
-        <p class="eyebrow">Measurement card · for neighbourhood tailors</p>
-        <h1 id="headline">
-          <span class="h-line">Hold the tape.</span>
-          <span class="h-line h-tape"><span class="tape-word">Say the number.</span></span>
-        </h1>
-        <p class="lead">Speak the measurements in English or Hindi while the tape is still in your hand. The card fills itself, is kept under the customer's phone number, and goes to them on WhatsApp with the delivery date.</p>
-      </section>
+    <section class="console" id="console" aria-label="Speak or type" data-tray="closed">
+      <div class="strip" id="toast" role="status" aria-live="polite" hidden>
+        <p class="strip-msg" id="strip-msg"></p>
+        <button type="button" class="strip-undo" id="undo-btn" data-cmd="undo" hidden><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg><span data-i18n="undo">Undo</span></button>
+      </div>
 
-      <section class="console" aria-label="Speak or type">
-        <div class="mic-dock" id="mic-dock">
-          <button type="button" class="mic" id="mic" aria-pressed="false" aria-describedby="mic-status">
-            <svg viewBox="0 0 24 24" aria-hidden="true" class="mic-glyph">
-              <rect x="9" y="3" width="6" height="11" rx="3" />
-              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" />
-            </svg>
-            <span class="visually-hidden" id="mic-label">Start listening</span>
-          </button>
-          <div class="mic-text">
-            <p class="mic-status" id="mic-status" role="status">Tap to speak</p>
-            <p class="interim" id="interim" aria-live="off"></p>
-          </div>
+      <form class="say" id="say" autocomplete="off">
+        <span class="say-field" id="say-field" hidden></span>
+        <label for="say-input" class="visually-hidden" data-i18n="typeLabel">Type what you would say</label>
+        <input id="say-input" name="say" type="text" enterkeyhint="go" spellcheck="false">
+        <button type="submit" class="say-go" aria-label="Enter" data-i18n-aria="enter"><svg class="ico" aria-hidden="true"><use href="#i-enter"/></svg></button>
+        <button type="button" class="say-x" id="say-x" aria-label="Close" data-i18n-aria="close" hidden><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </form>
+
+      <div class="dock" id="mic-dock">
+        <button type="button" class="mic" id="mic" aria-pressed="false" aria-describedby="mic-status">
+          <svg class="mic-glyph" aria-hidden="true"><use href="#i-mic"/></svg>
+          <span class="visually-hidden" id="mic-label">Start listening</span>
+        </button>
+        <div class="mic-text">
+          <p class="mic-status" id="mic-status">Tap to speak</p>
+          <p class="interim" id="interim" aria-live="off"></p>
+        </div>
+        <button type="button" class="kbd" id="kbd" aria-expanded="false" aria-controls="say" aria-label="Type instead" data-i18n-aria="kbd"><svg class="ico" aria-hidden="true"><use href="#i-kbd"/></svg></button>
+        <button type="button" class="next" id="next" hidden><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg><span id="next-label">Save</span></button>
+      </div>
+
+      <ol class="heard-list" id="heard-list" aria-label="Heard earlier"></ol>
+
+      <div class="try" id="examples" hidden>
+        <span class="try-head" data-i18n="try">Try</span>
+        <button type="button" class="example" id="example"></button>
+      </div>
+    </section>
+
+    <section id="card" class="view view-card" aria-label="Measurement card" tabindex="-1">
+      <article class="slip" id="slip">
+        <div class="cust">
+          <label class="cust-field cust-phone">
+            <svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>
+            <span class="visually-hidden" data-i18n="phone">Phone</span>
+            <input id="cust-phone" type="tel" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="Phone">
+          </label>
+          <label class="cust-field cust-name">
+            <svg class="ico" aria-hidden="true"><use href="#i-person"/></svg>
+            <span class="visually-hidden" data-i18n="name">Name</span>
+            <input id="cust-name" type="text" autocomplete="off" maxlength="100" placeholder="Name">
+          </label>
+          <button type="button" class="repeat" id="repeat-btn" hidden><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg><span id="repeat-label">Same as last time</span></button>
         </div>
 
-        <form class="say" id="say" autocomplete="off">
-          <label for="say-input" class="say-label">Type what you would say</label>
-          <div class="say-row">
-            <input id="say-input" name="say" type="text" enterkeyhint="go" spellcheck="false"
-              placeholder="chest 40 waist 34 shoulder 17 and a half">
-            <button type="submit" class="btn btn-ink">Enter</button>
-          </div>
-        </form>
-
-        <div class="heard" id="heard" aria-live="polite">
-          <p class="heard-head">Heard</p>
-          <ol class="heard-list" id="heard-list"><li class="heard-empty">Nothing yet. Say a customer's phone number, then the garment.</li></ol>
-        </div>
-        <div class="examples" id="examples" hidden>
-          <p class="examples-head">Try a sentence <span>tap one</span></p>
-          <ol class="examples-list" id="examples-list"></ol>
-        </div>
-
-      </section>
-    </div>
-
-    <div class="col-b">
-      <figure class="pattern" id="pattern" aria-labelledby="pattern-cap">
-        <div class="pattern-tag" aria-hidden="true">
-          <span class="pt-garment" id="pt-garment">Shirt</span>
-          <span id="pt-piece">Front · cut 2</span>
-          <span id="pt-customer">Customer: —</span>
-        </div>
-        <svg class="flat" id="flat" role="img" aria-labelledby="pattern-cap"></svg>
-        <figcaption id="pattern-cap" class="pattern-cap">
-          <span>Pattern piece, front</span>
-          <span id="pattern-count">0 of 6 measured</span>
-        </figcaption>
-      </figure>
-
-      <section id="card" class="view view-card" aria-label="Measurement card" tabindex="-1">
-        <article class="slip" id="slip">
-          <header class="slip-head">
-            <div>
-              <p class="slip-kicker">Measurement card</p>
-              <p class="slip-no" id="slip-no">No. — not saved</p>
-            </div>
+        <figure class="pattern" id="pattern">
+          <div class="pattern-bar" id="pattern-bar" hidden>
+            <button type="button" class="garment-btn" id="garment-btn" aria-expanded="false" aria-controls="choose">
+              <span id="garment-name">Shirt</span><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>
+            </button>
+            <span class="from-tag" id="from-tag" hidden></span>
             <div class="unit" role="group" aria-label="Unit">
               <button type="button" data-unit="in" aria-pressed="true">in</button>
               <button type="button" data-unit="cm" aria-pressed="false">cm</button>
             </div>
-          </header>
-
-          <div class="customer">
-            <label class="field">
-              <span class="field-label">Phone <span lang="hi">फ़ोन</span></span>
-              <input id="cust-phone" type="tel" inputmode="numeric" maxlength="14" placeholder="98765 43210" autocomplete="off">
-            </label>
-            <label class="field">
-              <span class="field-label">Name <span lang="hi">नाम</span></span>
-              <input id="cust-name" type="text" placeholder="Customer name" autocomplete="off" maxlength="100">
-            </label>
-          </div>
-          <div class="returning" id="returning" hidden>
-            <p id="returning-text"></p>
-            <button type="button" class="btn btn-line" id="repeat-btn">Same as last time</button>
           </div>
 
-          <div class="garments" role="group" aria-label="Garment" id="garments"></div>
-
-          <div class="progress" aria-hidden="true">
-            <div class="progress-tape"><div class="progress-fill" id="progress-fill"></div></div>
+          <div class="choose" id="choose">
+            <h1 class="headline" id="headline" hidden>
+              <span class="h-line" data-i18n="h1">Hold the tape.</span>
+              <span class="h-line h-tape"><span class="tape-word" data-i18n="h2">Say the number.</span></span>
+            </h1>
+            <div class="garments" role="group" aria-label="Garment" id="garments"></div>
           </div>
 
-          <ol class="rows" id="rows"></ol>
+          <svg class="flat" id="flat" role="group" aria-label="Measurements" hidden></svg>
+          <ul class="margin-dims" id="margin" hidden></ul>
+        </figure>
 
-          <div class="extras">
-            <label class="field field-row">
-              <span class="field-label">Delivery <span lang="hi">डिलीवरी</span></span>
-              <input id="delivery" type="date">
-              <span class="delivery-human" id="delivery-human"></span>
-            </label>
-            <div class="notes">
-              <p class="field-label">Notes <span lang="hi">नोट</span></p>
+        <div class="stub" id="stub">
+          <div class="perf" aria-hidden="true"></div>
+          <div class="stub-body">
+            <div class="stub-main">
+              <label class="chip-btn delivery-btn" id="delivery-btn">
+                <svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg><span id="delivery-human">Delivery</span>
+                <input id="delivery" type="date" class="date-proxy">
+              </label>
               <ul class="notes-list" id="notes-list"></ul>
+              <button type="button" class="chip-btn note-btn" id="note-btn"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="note">Note</span></button>
+            </div>
+            <div class="stamp" id="stamp" hidden>
+              <span class="stamp-state" id="stamp-state">Saved</span>
+              <span class="slip-no" id="slip-no"></span>
+            </div>
+            <div class="stub-tools" id="stub-tools" hidden>
+              <button type="button" class="tool" data-cmd="readback"><svg class="ico" aria-hidden="true"><use href="#i-speaker"/></svg><span data-i18n="readback">Read back</span></button>
+              <button type="button" class="tool" data-cmd="new"><svg class="ico" aria-hidden="true"><use href="#i-blank"/></svg><span data-i18n="new">New customer</span></button>
+              <span class="stub-links" id="stub-links"></span>
             </div>
           </div>
-
-          <div class="tools">
-            <button type="button" class="btn-text" data-cmd="undo">Undo</button>
-            <button type="button" class="btn-text" data-cmd="clear">Clear numbers</button>
-          </div>
-
-          <div class="actions">
-            <button type="button" class="act" data-cmd="readback"><span class="act-name">Read back</span><span class="act-say">say “read back”</span></button>
-            <button type="button" class="act act-ink" data-cmd="save"><span class="act-name">Save</span><span class="act-say">say “save”</span></button>
-            <button type="button" class="act" data-cmd="send"><span class="act-name">Send on WhatsApp</span><span class="act-say">say “send”</span></button>
-            <button type="button" class="act" data-cmd="new"><span class="act-name">New customer</span><span class="act-say">say “new customer”</span></button>
-          </div>
-
-          <div class="stub" id="stub">
-            <div class="perf" aria-hidden="true"></div>
-            <div class="stub-body">
-              <p class="stub-kicker">Counterfoil</p>
-              <p class="stub-line" id="stub-line">Not saved yet. Say “save” when the card is complete.</p>
-              <p class="stub-links" id="stub-links"></p>
-            </div>
-          </div>
-        </article>
-      </section>
-
-      <section id="register" class="view view-register" aria-labelledby="register-head" hidden tabindex="-1">
-        <div class="register-top">
-          <h2 id="register-head">Register</h2>
-          <p class="register-sub">Recent cards, newest first. Open one to print or share it.</p>
-          <a class="btn btn-line register-back" href="#card" data-view="card">Back to the card</a>
         </div>
-        <ol class="register-list" id="register-list"></ol>
-      </section>
-    </div>
+      </article>
+    </section>
+
+    <section id="register" class="view view-register" aria-labelledby="register-head" hidden tabindex="-1">
+      <h2 id="register-head" class="register-head" data-i18n="register">Register</h2>
+      <ol class="register-list" id="register-list"></ol>
+    </section>
   </main>
-
-  <footer class="foot">
-    <p>Tape Talk keeps every card on this shop's own server. Speech recognition runs in Chrome.</p>
-  </footer>
-
-  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

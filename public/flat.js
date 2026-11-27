@@ -1,5 +1,5 @@
 // Pattern-piece drawings of a shirt and a trouser with labelled dimension lines.
-// The numbers on the dimension lines are filled from the current card.
+// The dimension lines are the card: each one carries its measurement.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -26,7 +26,7 @@ const SHIRT = {
   notches: [[228, 206], [412, 206], [232, 330], [408, 330]],
   grain: { x1: 372, y1: 350, x2: 372, y2: 440 },
   dims: [
-    { field: ['neck'], x1: 290, y1: 50, x2: 350, y2: 50, ext: [[290, 84, 290, 44], [350, 84, 350, 44]], lx: 320, ly: 26 },
+    { field: ['neck'], x1: 290, y1: 50, x2: 350, y2: 50, ext: [[290, 84, 290, 44], [350, 84, 350, 44]], lx: 320, ly: 26, warnInline: true },
     { field: ['shoulder'], x1: 222, y1: 120, x2: 418, y2: 120 },
     { field: ['chest', 'bust'], x1: 230, y1: 214, x2: 410, y2: 214 },
     { field: ['waist'], x1: 233, y1: 330, x2: 407, y2: 330 },
@@ -37,7 +37,7 @@ const SHIRT = {
     },
     {
       field: ['sleeve'], x1: 196.6, y1: 96.6, x2: 90.6, y2: 314.6,
-      ext: [[216, 106, 192, 94.4], [110, 324, 86, 312.4]], rotate: -64.1,
+      ext: [[216, 106, 192, 94.4], [110, 324, 86, 312.4]], rotate: -64.1, warnSide: -1,
     },
     {
       field: ['length'], x1: 590, y1: 88, x2: 590, y2: 458,
@@ -62,12 +62,12 @@ const PANT = {
   notches: [[220, 180], [420, 180], [320, 232]],
   grain: { x1: 276, y1: 404, x2: 277, y2: 500 },
   dims: [
-    { field: ['waist'], x1: 228, y1: 30, x2: 412, y2: 30, ext: [[228, 58, 228, 24], [412, 58, 412, 24]] },
+    { field: ['waist'], x1: 228, y1: 30, x2: 412, y2: 30, ext: [[228, 58, 228, 24], [412, 58, 412, 24]], warnInline: true },
     { field: ['hip'], x1: 221, y1: 160, x2: 419, y2: 160 },
     { field: ['thigh'], x1: 225, y1: 254, x2: 318, y2: 254, lx: 212, ly: 254, anchor: 'end' },
     { field: ['knee'], x1: 232, y1: 380, x2: 313, y2: 380, lx: 218, ly: 380, anchor: 'end' },
     { field: ['bottom'], x1: 240, y1: 548, x2: 308, y2: 548, ext: [[240, 524, 240, 554], [308, 524, 308, 554]], lx: 226, ly: 548, anchor: 'end' },
-    { field: ['rise'], x1: 180, y1: 62, x2: 180, y2: 232, ext: [[224, 62, 174, 62], [214, 232, 174, 232]], rotate: -90, dashedExt: true },
+    { field: ['rise'], x1: 180, y1: 62, x2: 180, y2: 232, ext: [[224, 62, 174, 62], [214, 232, 174, 232]], rotate: -90, dashedExt: true, warnSide: -1 },
     { field: ['inseam'], x1: 362, y1: 232, x2: 362, y2: 520, ext: [[324, 232, 368, 232]], rotate: -90 },
     { field: ['length'], x1: 470, y1: 62, x2: 470, y2: 520, ext: [[416, 62, 476, 62], [404, 520, 476, 520]], rotate: -90, dashedExt: true },
   ],
@@ -105,38 +105,42 @@ function arrowHead(parent, x, y, angle) {
   el('path', { d: `M${p1[0]},${p1[1]} L${x},${y} L${p2[0]},${p2[1]}`, class: 'dim-arrow' }, parent);
 }
 
-// Builds the drawing once per garment; returns an object that can update the numbers.
-export function renderFlat(svg, garment, { fieldIds = null, labels = {} } = {}) {
+const unitMark = (unit) => (unit === 'cm' ? ' cm' : '″');
+
+/**
+ * Draws the garment once; the dimension lines are the card's rows.
+ * Options: fieldIds (which rows exist), labels ({field: text}), hindi (label script),
+ * sayAgain (text under an out-of-range value), onPick(field) makes each line a button.
+ * Returns { drawn: Set of fields that have a line, update(measurements, unit, changed, marks), layout() }.
+ */
+export function renderFlat(svg, garment, { fieldIds = null, labels = {}, hindi = false, sayAgain = 'SAY AGAIN', onPick = null } = {}) {
   const d = drawingFor(garment);
   svg.replaceChildren();
   svg.setAttribute('viewBox', d.viewBox);
   svg.dataset.garment = garment ?? 'shirt';
+  svg.classList.toggle('is-hi', hindi);
 
-  const piece = el('g', { class: 'piece' }, svg);
+  const piece = el('g', { class: 'piece', 'aria-hidden': 'true' }, svg);
   el('path', { d: d.allowance, class: 'allowance' }, piece);
   el('path', { d: d.outline, class: 'outline' }, piece);
   for (const p of d.details) el('path', { d: p, class: 'detail' }, piece);
   for (const [x, y] of d.buttons) el('circle', { cx: x, cy: y, r: 3.5, class: 'button' }, piece);
   for (const [x, y] of d.notches) el('path', { d: `M${x - 5},${y - 6} L${x},${y} L${x + 5},${y - 6}`, class: 'notch' }, piece);
 
-  const g = d.grain;
-  const grain = el('g', { class: 'grain' }, piece);
-  el('line', { x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2 }, grain);
-  const ang = Math.atan2(g.y2 - g.y1, g.x2 - g.x1);
-  arrowHead(grain, g.x2, g.y2, ang);
-  arrowHead(grain, g.x1, g.y1, ang + Math.PI);
-  const gt = el('text', {
-    x: g.x1 - 8, y: (g.y1 + g.y2) / 2, class: 'grain-label',
-    transform: `rotate(-90 ${g.x1 - 8} ${(g.y1 + g.y2) / 2})`, 'text-anchor': 'middle',
-  }, grain);
-  gt.textContent = 'GRAIN';
-
   const wanted = fieldIds ? new Set(fieldIds) : null;
   const slots = {};
   for (const dim of d.dims) {
     const field = wanted ? dim.field.find((f) => wanted.has(f)) : dim.field[0];
     if (!field) continue;
-    const grp = el('g', { class: 'dim is-empty', 'data-field': field }, svg);
+    const grp = el('g', { class: 'dim is-empty', 'data-dim': field }, svg);
+    if (onPick) {
+      grp.setAttribute('role', 'button');
+      grp.setAttribute('tabindex', '0');
+      grp.addEventListener('click', () => onPick(field));
+      grp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(field); }
+      });
+    }
     for (const [x1, y1, x2, y2] of dim.ext ?? []) {
       el('line', { x1, y1, x2, y2, class: dim.dashedExt ? 'dim-ext dashed' : 'dim-ext' }, grp);
     }
@@ -147,31 +151,91 @@ export function renderFlat(svg, garment, { fieldIds = null, labels = {} } = {}) 
 
     const lx = dim.lx ?? (dim.x1 + dim.x2) / 2;
     const ly = dim.ly ?? (dim.y1 + dim.y2) / 2;
-    const text = el('text', {
-      x: lx, y: ly, class: 'dim-text', 'text-anchor': dim.anchor ?? 'middle', 'dominant-baseline': 'central',
-      ...(dim.rotate ? { transform: `rotate(${dim.rotate} ${lx} ${ly})` } : {}),
-    }, grp);
+    const anchor = dim.anchor ?? 'middle';
+    const tag = el('g', { class: 'dim-tag', ...(dim.rotate ? { transform: `rotate(${dim.rotate} ${lx} ${ly})` } : {}) }, grp);
+    const hit = el('rect', { class: 'dim-hit', x: lx, y: ly, width: 0, height: 0 }, tag);
+    const text = el('text', { x: lx, y: ly, class: 'dim-text', 'text-anchor': anchor, 'dominant-baseline': 'central' }, tag);
     const name = el('tspan', { class: 'dim-name' }, text);
-    name.textContent = (labels[field] ?? field).toUpperCase() + ' ';
+    name.textContent = `${hindi ? (labels[field] ?? field) : (labels[field] ?? field).toUpperCase()} `;
+    const old = el('tspan', { class: 'dim-old' }, text);
     const val = el('tspan', { class: 'dim-value' }, text);
     val.textContent = '—';
-    slots[field] = { grp, val };
+    // An out-of-range value says so on the line itself: beside it, or just below (or above) it.
+    let warn;
+    if (dim.warnInline) {
+      warn = el('tspan', { class: 'dim-warn', dx: 10 }, text);
+    } else {
+      warn = el('text', { x: lx, y: ly + 30 * (dim.warnSide ?? 1), class: 'dim-warn', 'text-anchor': anchor, 'dominant-baseline': 'central' }, tag);
+    }
+    warn.textContent = sayAgain;
+    // The value it had on the earlier card, struck through with a drawn line.
+    const strike = el('line', { class: 'dim-strike', x1: lx, y1: ly, x2: lx, y2: ly }, tag);
+    slots[field] = { grp, val, old, text, hit, warn, strike, inline: Boolean(dim.warnInline), lx, ly, anchor, name: labels[field] ?? field };
+  }
+
+  // Each line's label gets a tap area of at least 48 px on screen, whatever the drawing's scale.
+  function layout() {
+    if (!onPick) return;
+    const ctm = svg.getScreenCTM?.();
+    const scale = ctm ? Math.hypot(ctm.a, ctm.b) || 1 : 1;
+    const min = 48 / scale;
+    for (const s of Object.values(slots)) {
+      const n = s.old.textContent.length;
+      if (n) {
+        try {
+          const a = s.old.getStartPositionOfChar(0);
+          const z = s.old.getEndPositionOfChar(n - 1);
+          s.strike.setAttribute('x1', a.x - 2); s.strike.setAttribute('x2', z.x + 2);
+          s.strike.setAttribute('y1', s.ly); s.strike.setAttribute('y2', s.ly);
+        } catch { /* not rendered yet */ }
+      }
+      s.strike.classList.toggle('is-on', n > 0);
+      let b;
+      try { b = s.text.getBBox(); } catch { continue; }
+      if (!s.inline && s.warn.classList.contains('is-on')) {
+        try {
+          const w = s.warn.getBBox();
+          const x1 = Math.min(b.x, w.x); const y1 = Math.min(b.y, w.y);
+          b = { x: x1, y: y1, width: Math.max(b.x + b.width, w.x + w.width) - x1, height: Math.max(b.y + b.height, w.y + w.height) - y1 };
+        } catch { /* keep label box */ }
+      }
+      const w = Math.max(b.width + 12, min);
+      const h = Math.max(b.height + 8, min);
+      s.hit.setAttribute('x', b.x + b.width / 2 - w / 2);
+      s.hit.setAttribute('y', b.y + b.height / 2 - h / 2);
+      s.hit.setAttribute('width', w);
+      s.hit.setAttribute('height', h);
+    }
   }
 
   return {
     garment,
-    update(measurements = {}, unit = 'in', changed = []) {
+    drawn: new Set(Object.keys(slots)),
+    layout,
+    // marks: { warn: Set of out-of-range fields, before: {field: value it had on the earlier card} }
+    update(measurements = {}, unit = 'in', changed = [], { warn = new Set(), before = {} } = {}) {
       for (const [field, slot] of Object.entries(slots)) {
         const v = measurements[field];
         const has = typeof v === 'number';
         slot.grp.classList.toggle('is-empty', !has);
-        slot.val.textContent = has ? formatValue(v) + (unit === 'cm' ? ' cm' : '″') : '—';
+        slot.grp.dataset.value = has ? formatValue(v) : '';
+        slot.val.textContent = has ? formatValue(v) + unitMark(unit) : '—';
+        const was = before[field];
+        const showOld = has && typeof was === 'number' && was !== v;
+        slot.old.textContent = showOld ? formatValue(was) : '';
+        slot.grp.classList.toggle('is-changed', showOld);
+        if (showOld) slot.val.setAttribute('dx', '8'); else slot.val.removeAttribute('dx');
+        const bad = has && warn.has(field);
+        slot.grp.classList.toggle('is-warn', bad);
+        slot.warn.classList.toggle('is-on', bad);
+        slot.grp.setAttribute('aria-label', `${slot.name} ${has ? formatValue(v) + (unit === 'cm' ? ' cm' : ' in') : '—'}${bad ? `, ${slot.warn.textContent}` : ''}`);
         if (changed.includes(field) && has) {
           slot.grp.classList.remove('is-new');
           void slot.grp.getBoundingClientRect();
           slot.grp.classList.add('is-new');
         }
       }
+      layout();
     },
   };
 }
