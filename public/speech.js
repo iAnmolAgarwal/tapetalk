@@ -23,6 +23,19 @@ const FINAL_WAIT_MS = 2000;
 const STREAM_PAUSE_MS = 60_000;
 const STALL_BYTES = 160_000; // about four seconds of audio the socket could not send: the line has dropped // after a failure, the browser engine is used this long before streaming is tried again
 
+/* ---------- trace to the server log, only when the server has CLIENT_LOG on ---------- */
+
+// Off until the app's /api/config says the server keeps these lines (clientLog), so a normal
+// run sends nothing and logs no 404.
+let traceOff = true;
+export function setTrace(on) { traceOff = !on; }
+function trace(...parts) {
+  if (traceOff || !globalThis.fetch) return;
+  const line = parts.map((p) => (p instanceof Error ? `${p.name}: ${p.message}` : typeof p === 'string' ? p : JSON.stringify(p))).join(' ');
+  fetch('/api/client-log', { method: 'POST', body: JSON.stringify(line.slice(0, 600)), keepalive: true })
+    .then((r) => { if (r.status === 404) traceOff = true; }, () => {});
+}
+
 /* ---------- browser engine ---------- */
 
 // States: idle, starting, listening, paused, denied, nomic, error
@@ -44,7 +57,7 @@ function createBrowserListener({ onInterim, onFinal, onState, pick }) {
     r.interimResults = true;
     r.maxAlternatives = pick ? 3 : 1;
 
-    r.onstart = () => setState('listening');
+    r.onstart = () => { trace('browser rec start', lang); setState('listening'); };
     r.onresult = (event) => {
       const { finals, interim } = readRecognition(event.results, event.resultIndex, pick);
       for (const text of finals) onFinal?.(text);
@@ -52,6 +65,7 @@ function createBrowserListener({ onInterim, onFinal, onState, pick }) {
     };
     r.onerror = (event) => {
       const code = event.error;
+      trace('browser rec error', code);
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         wantOn = false;
         setState('denied');
@@ -168,16 +182,28 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
     return t;
   }
 
+  // iPhone only lets sound start from inside a tap, so start() makes the context before any waiting.
+  function primeContext() {
+    try {
+      ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
+      ctx.resume().catch(() => {});
+    } catch { ctx = null; }
+  }
+
+  const settle = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+
   async function openAudio() {
     media = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    trace('mic open', media.getAudioTracks()[0]?.getSettings?.() ?? {});
     let source;
     try {
-      ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
+      if (!ctx || ctx.state === 'closed') ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
       await ctx.audioWorklet.addModule('/pcm-worklet.js');
       source = ctx.createMediaStreamSource(media);
-    } catch {
+    } catch (err) {
+      trace('16k context failed', err);
       // Some browsers will not join a microphone to a 16 kHz context; the worklet resamples instead.
       try { await ctx?.close(); } catch { /* ignore */ }
       ctx = new AudioContext();
@@ -185,11 +211,20 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
       source = ctx.createMediaStreamSource(media);
     }
     const node = new AudioWorkletNode(ctx, 'pcm-tap');
-    node.port.onmessage = (e) => sendAudio(e.data);
+    let chunks = 0;
+    let peak = 0;
+    node.port.onmessage = (e) => {
+      chunks += 1;
+      if (chunks <= 40) { for (const v of new Int16Array(e.data)) { const a = v < 0 ? -v : v; if (a > peak) peak = a; } }
+      if (chunks === 1 || chunks === 40) trace('audio chunks', chunks, 'peak', peak, 'ctx', ctx?.state, ctx?.sampleRate);
+      sendAudio(e.data);
+    };
     const mute = ctx.createGain();
     mute.gain.value = 0;
     source.connect(node).connect(mute).connect(ctx.destination);
-    await ctx.resume().catch(() => {});
+    // Never wait for ever: a context that will not start must not hold the socket back.
+    await settle(ctx.resume().catch(() => {}), 1500);
+    trace('audio ready', ctx.state, ctx.sampleRate);
   }
 
   function stopAudio() {
@@ -245,6 +280,7 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
   }
 
   function fail(reason) {
+    trace('stream fail', reason);
     keepPartial();
     const sock = ws;
     ws = null;
@@ -271,6 +307,7 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
       return;
     }
     if (sock !== ws) return;
+    if (m.kind !== 'partial') trace('stream msg', m.kind, m.error ?? '', (m.text ?? '').slice(0, 60));
     if (m.kind === 'started') {
       started = true;
       onState?.(paused ? 'paused' : 'listening');
@@ -294,11 +331,13 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
     ws = sock;
     const timer = setTimeout(() => { if (ws === sock && !started && my === gen) fail('timeout'); }, OPEN_TIMEOUT_MS);
     sock.onopen = () => {
+      trace('socket open');
       if (ws !== sock) return;
       while (queue.length) sendChunk(sock, queue.shift());
     };
     sock.onmessage = (e) => onMessage(sock, e);
-    sock.onclose = () => {
+    sock.onclose = (ev) => {
+      trace('socket close', ev?.code, ev?.reason, 'started', started);
       clearTimeout(timer);
       if (sock === closing) { closing = null; keepPartial(); return; }
       if (ws !== sock) return;
@@ -338,6 +377,7 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
     try {
       await openAudio();
     } catch (err) {
+      trace('open audio failed', err);
       stopAudio();
       if (my !== gen) return;
       wantOn = false;
@@ -385,6 +425,8 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
       wantOn = true;
       paused = false;
       reconnects = [];
+      trace('stream start', lang, 'standalone', Boolean(globalThis.navigator?.standalone), globalThis.navigator?.userAgent ?? '');
+      primeContext();
       begin();
     },
     stop() {
@@ -436,6 +478,7 @@ export function createListener(handlers, { stream = false } = {}) {
   }
 
   function fallBack(reason) {
+    trace('fall back to browser engine', reason, 'has browser', Boolean(browser));
     blockedUntil = Date.now() + STREAM_PAUSE_MS;
     if (browser) {
       use('browser');

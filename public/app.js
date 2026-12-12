@@ -1,211 +1,291 @@
-import { createListener, speak, canSpeak, speechSupported } from './speech.js';
-import { renderFlat, formatValue, withUnit, silhouette } from './flat.js';
+// tapetalk, the tailor app: screens, and the measuring engine behind them.
+//
+// Screens (index.html): the way in (tailor/entry.js), Home / Orders / Customers / My shop and the
+// pages opened from them (tailor/pages.js), "Who is it for?" (here), and the Measure screen
+// (tailor/measure-view.js draws it; this file feeds it).
+//
+// The engine is the Round 2 / slice 2-3 one: everything heard for a card goes into one running
+// transcript that is replayed into the card on every change (core/session), each settled value
+// is read back in the earphone from recorded clips (core/settle, core/speakplan, tailor/clips),
+// the app's own voice is never taken as speech (core/echo), the card is kept on the phone
+// (tailor/store) and backed up to the shop's server (tailor/sync).
+import { createListener, speechSupported, streamSupported, setTrace } from './speech.js';
+import { unlock as unlockAudio, load as loadClips, createPlayer, revive as reviveAudio, played as clipsPlayed } from './tailor/clips.js';
+import { createPocket } from './tailor/pocket.js';
+import { formatValue } from './flat.js';
+import { openStore } from './tailor/store.js';
+import { createSync } from './tailor/sync.js';
+import * as auth from './tailor/auth.js';
+import { WORDS, LANGS } from './tailor/words.js';
+import { $, $$, esc, IC, markSVG, toast, ymd, prettyPhone, digitsOf, phoneTen, artOf, reduced, blankItems, restorable } from './tailor/ui.js';
+import { createWrapView } from './tailor/wrap-view.js';
+import { renderCard } from './tailor/slip.js';
+import { createEntry, playSplash } from './tailor/entry.js';
+import { createPages } from './tailor/pages.js';
+import { createMeasureView } from './tailor/measure-view.js';
 
-const $ = (sel) => document.querySelector(sel);
-
-const store = {
+// Small settings of this browser (language, earphones, the day the PIN was last entered).
+const local = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
-  set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
+  set(key, value) { try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* private mode */ } },
 };
 
-/* ---------- words on screen, one language at a time ---------- */
+/* ---------- language: one at a time; the pill cycles ---------- */
+let lang = (local.get('tt.lang') || '').startsWith('hi') ? 'hi' : 'en';
+const hi = () => lang === 'hi';
+const T = () => WORDS[lang];
+const speechLang = () => LANGS.find((l) => l.code === lang).speech;
+const clipLang = () => lang;
 
-const TEXT = {
-  en: {
-    skip: 'Skip to the card', card: 'Card', register: 'Register', phone: 'Phone', name: 'Name',
-    note: 'Note', delivery: 'Delivery', readback: 'Read back',
-    new: 'New customer', print: 'Print', save: 'Save', send: 'Send', undo: 'Undo', done: 'Done',
-    typeLabel: 'Type what you would say', enter: 'Enter', close: 'Close', kbd: 'Type instead',
-    sayAgain: 'SAY AGAIN', saved: 'Saved', sent: 'Sent', noName: 'No name', find: 'Find a phone or name', findPh: 'Phone or name',
-    sendLabel: 'Send on WhatsApp', due: 'due', from: (n) => `From No. ${n}`,
-    same: (g) => (g ? `Same as last ${g.toLowerCase()}` : 'Same as last time'),
-    typePh: 'Type a sentence', notePh: 'hidden button',
-    mic: {
-      idle: 'Tap to speak', starting: 'Starting…', listening: 'Listening', paused: 'Reading aloud',
-      denied: 'Mic blocked', nomic: 'No mic found', unsupported: 'No speech here', error: 'Speech offline',
-    },
-    micStart: 'Start listening', micStop: 'Stop listening',
-    msg: {
-      already: (n) => `Already saved · No. ${n}`,
-      needPhone: 'Say or type the 10-digit phone first', needGarment: 'Choose the garment first',
-      needNums: 'No measurements yet', keepOdd: (m) => `${m} Save again to keep it.`,
-      blocked: 'Open WhatsApp', notNumber: 'Type a number, like 40 or 17½',
-      loaded: (n) => `Copied from No. ${n}`, noEarlier: (g) => `No earlier ${g.toLowerCase()} card`,
-      phoneDigits: 'Phone needs 10 digits', notSaved: (e) => `Not saved: ${e}`, empty: 'No cards yet', none: 'No card matches', loadFail: 'Could not load the register',
-    },
-  },
-  hi: {
-    skip: 'कार्ड पर जाएँ', card: 'कार्ड', register: 'रजिस्टर', phone: 'फ़ोन', name: 'नाम',
-    note: 'नोट', delivery: 'डिलीवरी', readback: 'सुनाएँ',
-    new: 'नया ग्राहक', print: 'छापें', save: 'सेव', send: 'भेजें', undo: 'वापस', done: 'ठीक',
-    typeLabel: 'जो बोलते, वह लिखें', enter: 'डालें', close: 'बंद करें', kbd: 'लिखकर डालें',
-    sayAgain: 'फिर बोलिए', saved: 'सेव', sent: 'भेजा', noName: 'बिना नाम', find: 'फ़ोन या नाम खोजें', findPh: 'फ़ोन या नाम',
-    sendLabel: 'WhatsApp पर भेजें', due: 'देना है', from: (n) => `नं. ${n} से`,
-    same: () => 'पिछली बार जैसा',
-    typePh: 'वाक्य लिखें', notePh: 'छिपा बटन',
-    mic: {
-      idle: 'दबाकर बोलिए', starting: 'शुरू हो रहा है…', listening: 'सुन रहा है', paused: 'सुना रहा है',
-      denied: 'माइक बंद है', nomic: 'माइक नहीं मिला', unsupported: 'यहाँ आवाज़ नहीं', error: 'आवाज़ सेवा बंद',
-    },
-    micStart: 'सुनना शुरू करें', micStop: 'सुनना बंद करें',
-    msg: {
-      already: (n) => `पहले से सेव · नं. ${n}`,
-      needPhone: 'पहले 10 अंकों का फ़ोन नंबर', needGarment: 'पहले कपड़ा चुनिए',
-      needNums: 'अभी कोई नाप नहीं', keepOdd: (m) => `${m} रखना हो तो फिर सेव करें।`,
-      blocked: 'WhatsApp खोलें', notNumber: 'नंबर लिखिए, जैसे 40 या 17½',
-      loaded: (n) => `नं. ${n} से कॉपी`, noEarlier: () => 'इस कपड़े का पुराना कार्ड नहीं',
-      phoneDigits: 'फ़ोन में 10 अंक चाहिए', notSaved: (e) => `सेव नहीं हुआ: ${e}`, empty: 'अभी कोई कार्ड नहीं', none: 'कोई कार्ड नहीं मिला', loadFail: 'रजिस्टर नहीं खुला',
-    },
-  },
-};
-
-// Shorter names where the drawing has little room; the card's own names everywhere else.
-const SHORT = {
-  frontNeckDepth: { en: 'Front neck', hi: 'आगे गला' },
-  backNeckDepth: { en: 'Back neck', hi: 'पीछे गला' },
-  inseam: { en: 'Inseam', hi: 'इनसीम' },
-  underbust: { en: 'Under bust', hi: 'नीचे छाती' },
-};
-
-// One sentence to try, always the next step; tapping it says it.
-const EXAMPLES = {
-  customer: { en: 'customer 98765 43210 Ramesh, shirt', hi: 'ग्राहक 98765 43210 रमेश, शर्ट' },
-  shirt: { en: 'chest 40 waist 34 shoulder 17 and a half sleeve 24 length 29 neck 15', hi: 'छाती 40 कमर 34 कंधा साढ़े 17 बाजू 24 लंबाई 29 गला 15' },
-  kurta: { en: 'chest 40 waist 38 shoulder 18 sleeve 24 length 40 neck 15', hi: 'छाती 40 कमर 38 कंधा 18 बाजू 24 लंबाई 40 गला 15' },
-  pant: { en: 'waist 34 hip 40 length 41 thigh 24 knee 17 bottom 15 inseam 31 rise 11' },
-  salwar: { en: 'waist 34 hip 42 length 40 thigh 26 knee 22 bottom 14' },
-  blouse: { en: 'bust 34 under bust 30 waist 28 shoulder 14 armhole 16 sleeve 10 bicep 11 length 15 front neck 7 back neck 8' },
-  kameez: { en: 'chest 38 waist 33 hip 40 shoulder 15 sleeve 18 length 40 armhole 17 front neck 7 back neck 6' },
-};
+// The rail on the Measure screen, in the approved order. A kameez appears only on a card that has one.
+const RAIL = ['shirt', 'kurta', 'pant', 'blouse', 'salwar', 'sherwani', 'waistcoat'];
+const TABS = new Set(['home', 'orders', 'customers', 'shop']);
 
 let core = null;
+let config = { shopName: 'tapetalk' };
 let card = null;
-let config = { shopName: 'Tape Talk Tailors' };
-let lang = store.get('tt.lang') === 'hi-IN' ? 'hi-IN' : 'en-IN';
-let saved = null; // { id, sig }
+let currentRec = null; // the stored record of this card once saved, and the card's content then
+let savedSig = null;
 let sentSig = null;
-let known = null; // { phone, name, orders }
-let earlier = null; // the card copied by "same as last time": { id, garment, unit, measurements }
-let flat = null;
+let earlier = null; // the card copied by "same as last time"
+let db = null;
+let sync = null;
+let shop = null; // { shopId, shopName, pinCheck } kept on the phone
+let shopInfo = null; // the server's view of the shop (name, area, UPI ID, phone, kind)
+let allCards = [];
+let customers = [];
+let matches = [];
 let listener = null;
 let busy = Promise.resolve();
-let confirmSig = null; // a card with odd values is saved only when save is asked twice
-let editing = null; // field being edited in place
-let trayOpen = false;
-let micState = 'idle';
-let line = null; // what the strip says: { kind, build, undoable }
-let guided = false; // following the examples one after another
-let thump = false; // the stamp lands on the next render
-let registerRows = [];
-// Everything heard for this card while speaking or typing; the card is rebuilt from it (see update).
+let confirmSig = null; // a card with odd values is saved only when Done is asked twice
+let doneAsked = null; // "done" with sizes still missing: a second "done" finishes
 let session = null;
+let player = null;
+let pocket = null;
+let settle = null;
+let settleTimer = null;
+let pocketTimer = null;
+let idleTimer = null;
+let resumeTimer = null;
+let draftTimer = null;
+let hearTimer = null;
+let earphones = local.get('tt.earphones') !== 'off';
+// "Read sizes back" (My shop): when off, nothing is read back in the earphone. Default on.
+let readBackOn = local.get('tt.readback') !== 'off';
+let wrapMicOn = false; // the wrap-up page's own mic: starts off, independent of Measure's
+let earSetByHand = false;
+let dropFinal = null;
+let micState = 'idle';
+let userPaused = false;
+let justField = null; // the size spoken last, drawn in orange
+let screen = null;
+let measureFrom = 'home';
+let unusedKey = null; // "Heard, not used": the phrase offered as a note
+let entry = null;
+let pages = null;
+let mview = null;
+let who = null;
+let wview = null;
+let wrapFrom = 'measure'; // where the wrap-up's back arrow goes: 'measure' or 'order'
+const photoCache = new Map(); // cloth photos fetched from the server, by id
+const POCKET_AFTER_MS = 5000;
+const IDLE_AFTER_SAVE_MS = 20_000;
+const LOUDSPEAKER_TAIL_MS = 150;
 
-const hi = () => lang === 'hi-IN';
-const T = () => (hi() ? TEXT.hi : TEXT.en);
 const pad = (id) => String(id).padStart(4, '0');
+const digits = digitsOf;
+const money = (n) => core.formatMoney(n);
+const serialOf = (rec) => (rec?.serial ? pad(rec.serial) : '');
 
-/* ---------- small helpers ---------- */
-
-function prettyPhone(p) {
-  return p && p.length === 10 ? `${p.slice(0, 5)} ${p.slice(5)}` : (p || '');
-}
-
-function digits(text) {
-  let d = String(text || '').replace(/\D/g, '');
-  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
-  return d;
-}
-
-function fieldLabel(id, short = false) {
-  const l = (short && SHORT[id]) || core.FIELDS[id]?.label || { en: id, hi: id };
+function fieldLabel(garment, id) {
+  const l = core.fieldLabelFor(garment, id);
   return hi() ? (l.hi || l.en) : l.en;
 }
-
 function garmentLabel(id) {
+  const shown = T().garmentNames?.[id];
+  if (shown) return shown;
   const l = core.GARMENTS[id]?.label ?? { en: id ?? '', hi: id ?? '' };
   return hi() ? (l.hi || l.en) : l.en;
 }
+const fmt = (v, unit = 'in') => formatValue(v, unit);
 
-function humanDate(iso, opts = { weekday: 'short', day: 'numeric', month: 'short' }) {
-  if (!iso) return '';
-  const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(hi() ? 'hi-IN' : 'en-IN', opts);
-}
-
-function orderPayload(c = card) {
-  return {
-    customer: { phone: digits(c.customer?.phone), name: (c.customer?.name || '').trim() },
-    garment: c.garment,
-    unit: c.unit || 'in',
-    measurements: { ...c.measurements },
-    deliveryDate: c.deliveryDate || null,
-    notes: [...(c.notes || [])],
-  };
-}
-
-const sigOf = () => JSON.stringify(orderPayload());
-const isFresh = () => Boolean(saved && saved.sig === sigOf());
-const hasNums = () => Object.keys(card.measurements || {}).length > 0;
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const wide = () => innerWidth >= 1024;
-// Where the drawing starts on the page, read with the page scrolled to the top.
-const drawingTop = () => { const d = $('#drawing'); return d ? d.getBoundingClientRect().top + scrollY : 300; };
-
-// Every standard row of the garment, a full phone number and nothing out of range.
-function isComplete() {
-  const g = core.GARMENTS[card.garment];
-  if (!g || digits(card.customer?.phone).length !== 10) return false;
-  if (!g.fields.every((f) => typeof card.measurements[f] === 'number')) return false;
-  return !(core.warnings(card) || []).length;
-}
+// Everything about the card that a save keeps.
+const sigOf = (c = card) => JSON.stringify([
+  digits(c.customer?.phone), (c.customer?.name || '').trim(), core.itemsOf(c), core.activeIndex(c),
+  c.advance ?? null, c.deliveryDate || null, c.notes || [],
+]);
+const isFresh = () => Boolean(currentRec && savedSig === sigOf());
+const hasNums = () => core.itemsOf(card).some((it) => Object.keys(it.measurements).length > 0);
 
 async function api(path, options = {}) {
-  const res = await fetch(path, {
-    ...options,
-    headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(path, { ...options, credentials: 'same-origin', headers: options.body ? { 'Content-Type': 'application/json' } : undefined });
+  } catch {
+    throw Object.assign(new Error('No connection'), { offline: true });
+  }
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
-  if (!res.ok) {
-    const err = new Error(data?.error || `Request failed (${res.status})`);
-    err.status = res.status;
-    throw err;
-  }
+  if (!res.ok) throw Object.assign(new Error(data?.error || `Request failed (${res.status})`), { status: res.status });
   return data;
 }
 
-/* ---------- the strip by the mic: what was just heard, or what needs doing ---------- */
+/* ---------- words on screen ---------- */
 
-function say(kind, build, undoable = false) {
-  line = { kind, build, undoable };
-  renderStrip();
+function applyWords(root = document) {
+  const t = T();
+  for (const n of $$('[data-t]', root)) { const v = t[n.dataset.t]; if (typeof v === 'string') n.textContent = v; }
+  for (const n of $$('[data-tl]', root)) { const v = t[n.dataset.tl]; if (typeof v === 'string') n.setAttribute('aria-label', v); }
+  for (const n of $$('[data-ph]', root)) { const v = t[n.dataset.ph]; if (typeof v === 'string') n.placeholder = v; }
+  const next = LANGS[(LANGS.findIndex((l) => l.code === lang) + 1) % LANGS.length];
+  for (const b of $$('.lang[data-act="lang"]', root)) {
+    b.textContent = next.name;
+    b.lang = next.code;
+    b.classList.toggle('latin', next.latin);
+    b.setAttribute('aria-label', next.code === 'hi' ? 'हिंदी में बदलें' : 'Switch to English');
+  }
 }
 
-function toast(message, kind = 'info') { say(kind, message); }
+function setLang(next, { fade = false } = {}) {
+  lang = next;
+  local.set('tt.lang', speechLang());
+  const write = () => {
+    document.documentElement.lang = lang;
+    document.body.classList.toggle('hi', hi());
+    listener?.setLang(speechLang());
+    if (player) loadClips(clipLang());
+    applyWords();
+    renderNav();
+    entry?.refresh();
+    who?.refresh();
+    renderScreen();
+  };
+  if (!fade || reduced()) { write(); return; }
+  document.body.classList.add('swapping');
+  setTimeout(() => { write(); requestAnimationFrame(() => document.body.classList.remove('swapping')); }, 160);
+}
+function cycleLang() {
+  const i = LANGS.findIndex((l) => l.code === lang);
+  setLang(LANGS[(i + 1) % LANGS.length].code, { fade: true });
+}
 
-function quiet() { line = null; renderStrip(); }
+/* ---------- screens ---------- */
 
-function renderStrip() {
-  const t = $('#toast');
-  const msg = $('#strip-msg');
-  const ex = exampleNow();
-  // While someone follows the examples, the next example stands where the heard line would.
-  const showExample = Boolean(ex) && (!line || (guided && (line.kind === 'heard')));
-  $('#example').hidden = !showExample;
-  $('#example-text').textContent = ex || '';
-  $('#example').lang = ex && /[ऀ-ॿ]/.test(ex) ? 'hi' : 'en';
-  if (!line || showExample) { t.hidden = true; return; }
-  msg.replaceChildren();
-  if (typeof line.build === 'string') msg.textContent = line.build;
-  else line.build(msg);
-  t.dataset.kind = line.kind;
-  // The running transcript changes with every word; screen readers hear the messages, not each word.
-  t.setAttribute('aria-live', line.kind === 'heard' ? 'off' : 'polite');
-  t.hidden = false;
-  if (line.kind === 'heard') msg.scrollTop = msg.scrollHeight;
-  // Undo means one thing only: take back what was just heard.
-  $('#undo-btn').hidden = !(line.undoable && card.history?.length);
+function go(name, { back = false } = {}) {
+  const was = screen;
+  if (was === 'measure' && name !== 'measure') leaveMeasure();
+  if (was === 'wrap' && name !== 'wrap') { wrapMicOn = false; if (listener?.on) listener.stop(); hearing(false); }
+  if (was === 'orders' && name !== 'orders') pages?.closeOrdersSheet();
+  screen = name;
+  for (const s of $$('#app > .scr')) {
+    const on = s.dataset.scr === name;
+    if (on && s.hidden) {
+      s.hidden = false;
+      s.classList.remove('enter', 'back');
+      if (!reduced() && was) { void s.offsetWidth; s.classList.add('enter'); if (back) s.classList.add('back'); }
+    } else if (!on) s.hidden = true;
+  }
+  const nav = $('#nav');
+  nav.hidden = !TABS.has(name);
+  $('#app').classList.toggle('no-nav', nav.hidden);
+  $('#app').classList.toggle('on-order', name === 'order');
+  for (const b of $$('[data-tab]', nav)) {
+    if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+  renderScreen();
+  const s = $(`#scr-${name}`);
+  // Back to a tab keeps where the list was; opening a tab starts at the top.
+  if (TABS.has(name) && !back) $('.scroll', s)?.scrollTo?.(0, 0);
+  if (restorable(name)) session_.set('tt.tab', name);
+  guardBack();
+  if (authWait && !WAIT_SCREENS.has(name)) queueMicrotask(authLost);
+}
+
+/* ---------- the phone's Back button ---------- */
+// While the app is away from Home, one extra history entry stands in front of it, so the
+// phone's (or the browser's) Back runs the app's own back step instead of leaving the app.
+// The address never changes. Home, Welcome and the PIN pad let Back leave as usual.
+const session_ = {
+  get(key) { try { return sessionStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { if (value == null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value); } catch { /* private mode */ } },
+};
+const BACK_ROOTS = new Set(['home', 'w', 'p']);
+let guarded = false;
+function guardBack() {
+  if (guarded || !screen || BACK_ROOTS.has(screen)) return;
+  try { history.pushState({ tt: 'back' }, ''); guarded = true; } catch { /* no history here */ }
+}
+function onPopState(e) {
+  if (e.state?.tt === 'back') { guarded = true; return; } // Forward, onto the guard again
+  guarded = false;
+  backStep();
+  guardBack();
+}
+// One step back: an open sheet or ask closes first; otherwise the screen's own back arrow.
+function backStep() {
+  if (pages?.closeTop()) return;
+  switch (screen) {
+    case 'order': go(orderBack || 'home', { back: true }); break;
+    case 'customer': go('customers', { back: true }); break;
+    case 'orders': case 'customers': case 'shop': go('home', { back: true }); break;
+    case 'measure': mview?.closeEditor(); busy = busy.then(measureBack).catch((err) => { console.error(err); }); break;
+    case 'wrap': if (wview?.sent) go('home', { back: true }); else wrapBack(); break;
+    case 'who': who?.back(); break;
+    case 'c': case 's': {
+      const b = $(`#scr-${screen} [data-act="back"]`);
+      if (b && b.style.visibility !== 'hidden') b.click();
+      break;
+    }
+    default: break;
+  }
+}
+
+/* ---------- the shop's session ended on the server (401) ---------- */
+// The tailor is taken to sign in, with one line saying why. Cards stay on the phone and are
+// backed up after the sign-in. In the middle of an order (or on the way in) it waits.
+const WAIT_SCREENS = new Set(['measure', 'wrap', 'who', 'w', 'c', 's', 'p']);
+let authAsked = false;
+let authWait = false;
+function authLost() {
+  if (!shop || authAsked || !entry) return;
+  if (!screen || WAIT_SCREENS.has(screen)) { authWait = true; return; }
+  authAsked = true;
+  authWait = false;
+  entry.signIn({ phone: shopInfo?.phone || '' });
+  toast(T().signInAgain, 3600);
+}
+
+function renderScreen() {
+  if (!core || !pages) return;
+  switch (screen) {
+    case 'home': pages.home(); break;
+    case 'orders': pages.orders(); break;
+    case 'customers': pages.customers(); break;
+    case 'customer': pages.customer(); break;
+    case 'shop': pages.shop(); break;
+    case 'order': pages.order(); break;
+    case 'wrap': wview?.render(); break;
+    case 'measure': renderMeasure([]); break;
+    default: break;
+  }
+}
+
+function renderNav() {
+  const t = T();
+  const nav = $('#nav');
+  nav.setAttribute('aria-label', t.navLabel);
+  for (const b of $$('[data-tab]', nav)) {
+    const k = b.dataset.tab;
+    b.setAttribute('aria-label', t.nav[k]);
+    if (!b.firstChild) b.innerHTML = k === 'measure' ? markSVG() : IC[k];
+  }
+  for (const b of $$('[data-back]')) if (!b.firstChild) b.innerHTML = IC.back;
+}
+
+function goTab(name) {
+  if (name === 'measure') { openWho(); return; }
+  go(name);
 }
 
 /* ---------- applying what was said ---------- */
@@ -221,12 +301,8 @@ function commit(next, { flash = true } = {}) {
   const before = card;
   card = next;
   const changed = flash ? changedFields(before, card) : [];
-  const extra = [];
-  if (before.customer?.phone !== card.customer?.phone || before.customer?.name !== card.customer?.name) extra.push('customer');
-  if (before.deliveryDate !== card.deliveryDate) extra.push('delivery');
-  if ((before.notes || []).length !== (card.notes || []).length) extra.push('notes');
-  if (before.garment !== card.garment) extra.push('garment');
-  render(flash ? [...changed, ...extra] : []);
+  if (before.garment !== card.garment) { justField = null; changed.push('$garment'); }
+  render(changed);
   if (digits(before.customer?.phone) !== digits(card.customer?.phone)) {
     if (digits(before.customer?.phone)) earlier = null;
     lookupCustomer();
@@ -241,6 +317,7 @@ function apply(actions, opts = {}) {
     if (opts.previous) session.previous = opts.previous;
     session.edits.push({ at: session.text?.length ?? 0, actions });
     update();
+    if (screen !== 'measure') keepRecordFresh();
     return;
   }
   let next = core.applyActions(card, actions, { previous: opts.previous ?? null });
@@ -252,13 +329,17 @@ function apply(actions, opts = {}) {
     next = { ...next, customer: { ...next.customer, name: '' } };
   }
   commit(next, opts);
+  if (screen !== 'measure') keepRecordFresh();
 }
 
-const SCREEN_COMMANDS = new Set(['save', 'send', 'readback']);
+// A change made on the wrap-up page to a card already saved is saved again at once.
+function keepRecordFresh() {
+  if (currentRec && !isFresh() && hasNums()) save({ quiet: true, silentWarn: true });
+}
+
+const SCREEN_COMMANDS = new Set(['save', 'send', 'readback', 'balance', 'done']);
 const isCmd = (a, name) => a?.type === 'command' && (name ? a.name === name : true);
 
-// Runs one utterance's actions in order. Card changes go through applyActions in batches
-// (one undo step per batch); save, send and read back are acted on here.
 async function run(actions) {
   let previous = null;
   const ri = actions.findIndex((a) => isCmd(a, 'repeat'));
@@ -271,9 +352,7 @@ async function run(actions) {
   for (const a of actions) {
     if (isCmd(a) && SCREEN_COMMANDS.has(a.name)) {
       flush();
-      if (a.name === 'save') await save();
-      else if (a.name === 'send') await send();
-      else await readBack();
+      await screenCommand(a.name);
     } else {
       if (isCmd(a, 'new')) { flush(); resetSession(); }
       batch.push(a);
@@ -282,33 +361,45 @@ async function run(actions) {
   flush();
 }
 
-function resetSession() {
-  session = null;
-  saved = null; sentSig = null; known = null; earlier = null; confirmSig = null;
-  closeFieldEdit(false);
-  quiet();
+async function screenCommand(name) {
+  if (name === 'save') await save();
+  else if (name === 'send') await send();
+  else if (name === 'balance') sayBalance();
+  else if (name === 'done') await finishGarment({ spoken: true });
+  else await readBack();
 }
 
-function handleText(text, { fromExample = false } = {}) {
+function resetSession() {
+  session = null;
+  settle = null;
+  clearTimeout(settleTimer);
+  clearTimeout(draftTimer);
+  db?.setDraft(null);
+  currentRec = null; savedSig = null; sentSig = null; earlier = null; confirmSig = null; doneAsked = null; matches = [];
+  justField = null; unusedKey = null;
+  mview?.closeEditor();
+  mview?.matches([], () => {});
+}
+
+function handleText(text) {
   const clean = String(text || '').trim();
   if (!clean || !core) return busy;
   addFinal(clean);
-  guided = fromExample;
-  renderStrip();
   return busy;
 }
 
 /* ---------- the running transcript ---------- */
 
-// Speech and typed sentences go into one transcript per card. On every change the whole text is
-// replayed into a card, so a pause never splits a measurement and a later statement wins.
-// Commands (save, send, read back, new customer) fire once, and only from committed words.
-
 function startSession() {
-  session ??= {
-    base: card, segments: [], tentative: '', edits: [], firedUpTo: 0,
-    previous: null, pendingNew: false, tried: new Set(), text: '', shown: null,
-  };
+  if (!session) {
+    session = {
+      base: card, segments: [], tentative: '', edits: [], firedUpTo: 0,
+      previous: null, pendingNew: false, tried: new Set(), text: '', shown: null,
+      last: null, unusedDone: new Set(),
+    };
+    // Values already on the card when it opened are not read back.
+    settle = core.createSettle(settleValues(card));
+  }
   return session;
 }
 
@@ -321,17 +412,44 @@ function addFinal(text) {
   update();
 }
 
-function heardFinal(text) { guided = false; addFinal(text); }
+// The app's own read-back, heard again through a loudspeaker, is not speech to act on.
+function echoed(text) {
+  if (!core || !text) return false;
+  const yes = core.isEcho(text, clipsPlayed, performance.now());
+  if (yes) (globalThis.__echoLog ??= []).push({ text, at: performance.now() });
+  return yes;
+}
 
-function heardInterim(text) {
-  if (!core) return;
+function heardFinal(text) {
+  if (screen === 'wrap') { if (wrapMicOn) wview?.heard(String(text || ''), true); return; }
+  if (userPaused) return;
   const t = String(text || '').trim();
+  if (dropFinal && t === dropFinal) { dropFinal = null; return; }
+  if (echoed(t)) { if (session?.tentative) { session.tentative = ''; update(); } return; }
+  if (t) { touchIdle(); wordsMoved(true); }
+  hearing(false);
+  addFinal(t);
+}
+
+function heardInterim(raw) {
+  if (!core) return;
+  if (screen === 'wrap') { if (wrapMicOn) wview?.heard(String(raw || ''), false); return; }
+  if (userPaused) return;
+  let t = String(raw || '').trim();
+  if (echoed(t)) t = '';
+  if (t) { touchIdle(); hearing(true); }
   if (!session && !t) return;
   const s = startSession();
   if (s.tentative === t) return;
+  if (t) wordsMoved(false);
   s.tentative = t;
-  if (t) guided = false;
   update();
+}
+
+function hearing(on) {
+  clearTimeout(hearTimer);
+  if (on) mview?.wave(true);
+  else hearTimer = setTimeout(() => mview?.wave(false), 250);
 }
 
 function update() {
@@ -344,11 +462,184 @@ function update() {
     const due = core.commandsToFire(r.commands, { committed: committedLength, firedUpTo: s.firedUpTo });
     s.firedUpTo = due.firedUpTo;
     if (due.newCard) s.pendingNew = true;
-    for (const c of due.fire) queueCommand(s, c);
+    for (const c of due.fire) {
+      // "send" and "done" count only as a whole utterance or its last words.
+      if ((c.name === 'send' || c.name === 'done') && !core.endsUtterance(text, c.end)) continue;
+      queueCommand(s, c);
+    }
   }
   lookForEarlier(s, r, committedLength);
+  lookByName(s, r, committedLength);
+  s.last = { r, committedLength };
   commit(r.card);
-  showHeard(s, r, committedLength);
+  settleCheck(s);
+  keepDraft();
+}
+
+/* ---------- reading back in the earphone ---------- */
+
+// Every value that is read back, keyed by item and field: '0:chest', '1:waist', '1:$price',
+// '$advance', each with the path of its words in replay()'s spans.
+function readableValues(c) {
+  const many = Boolean(c.items);
+  const out = [];
+  core.itemsOf(c).forEach((it, i) => {
+    for (const [field, value] of Object.entries(it.measurements)) {
+      out.push({ key: `${i}:${field}`, value, path: many ? `items.${i}.${field}` : `measurements.${field}` });
+    }
+    if (it.price != null) out.push({ key: `${i}:$price`, value: it.price, path: `items.${i}.price` });
+  });
+  if (c.advance != null) out.push({ key: '$advance', value: c.advance, path: 'advance' });
+  return out;
+}
+
+function settleValues(c) {
+  return Object.fromEntries(readableValues(c).map((v) => [v.key, v.value]));
+}
+
+// A value settles when its words are committed, or unchanged for 400 ms in the running text;
+// then field and number are read back. A later change is read back again.
+function settleCheck(s) {
+  if (!s?.last || !settle) return;
+  const { r, committedLength } = s.last;
+  const values = readableValues(r.card).map(({ key, value, path }) => {
+    const spans = r.spans?.[path] || [];
+    const last = spans.at(-1);
+    const committed = !last || Boolean(last.tap) || spans.every((sp) => sp.end <= committedLength);
+    return { field: key, value, committed, step: last ? `${last.start}:${last.end}${last.tap ? 't' : ''}` : undefined };
+  });
+  const { due, wait } = core.observe(settle, values, performance.now());
+  for (const d of due) sayValue(d.field, d.value);
+  clearTimeout(settleTimer);
+  if (wait != null) settleTimer = setTimeout(() => { if (session === s) settleCheck(s); }, wait + 15);
+}
+
+function sayValue(key, value) {
+  const l = clipLang();
+  if (key === '$advance') { speakOut(['p.advance', ...core.speakValue(value, { lang: l })], { key, value: money(value), raw: value }); return; }
+  const [i, field] = key.split(':');
+  if (field === '$price') { speakOut(['p.price', ...core.speakValue(value, { lang: l })], { key, value: money(value), raw: value }); return; }
+  const it = core.itemsOf(card)[Number(i)];
+  const unit = it?.unit || card.unit || 'in';
+  const names = core.speakField(field, value, { unit, lang: l });
+  speakOut(names, { key: `f:${key}`, field, garment: it?.garment, value: fmt(value, unit), raw: value });
+  // A size outside its usual range ("chest 400"): the warning in words too, not only the red outline.
+  const idx = Number(i);
+  const w = screen === 'measure' && (core.warnings(card) || []).find((x) => x.field === field && x.value === value
+    && (Number.isInteger(x.index) ? x.index === idx : idx === core.activeIndex(card)));
+  if (w) notify(hi() ? w.messageHi : w.message);
+}
+
+// "kitna baaki": the balance, on screen and in the earphone.
+function sayBalance() {
+  const { total, balance } = core.moneyOf(card);
+  if (total == null) { notify(T().noPrice); return; }
+  notify(T().balanceIs(money(balance)));
+  speakOut(['p.balance', ...core.speakValue(Math.max(balance, 0), { lang: clipLang() })], { key: 'balance' });
+}
+
+function speakOut(names, { key = null, field = null, garment = null, value = null, raw } = {}) {
+  names = core.clipsToSay(names, readBackOn);
+  if (!player || !names.length) return;
+  const item = { names, key, field, garment, value, raw };
+  // On a loudspeaker the mic is muted while a clip plays, so nothing starts while the tailor
+  // is still talking: it waits for a pause in the words, then everything waiting plays in one go.
+  if (holdSpeech()) {
+    const at = key ? held.findIndex((h) => h.key === key) : -1;
+    if (at >= 0) held[at] = item; else held.push(item);
+    if (!heldSince) heldSince = performance.now();
+    releaseHeld();
+    return;
+  }
+  sayNow(item);
+}
+
+function sayNow({ names, key, field, garment, value }) {
+  const text = core.captionOf(names, clipLang());
+  (globalThis.__said ??= []).push(text); // for checks in a test browser: what was queued
+  player.say(names, { key, text, lang: clipLang(), field, garment, value });
+}
+
+// Read-backs held while the tailor talks on a loudspeaker (core/settle holdWait says how long).
+let held = [];
+let heldSince = 0;
+let heldTimer = null;
+let heardAt = 0;
+let heardFinalLast = false;
+
+const holdSpeech = () => !earphones && Boolean(listener?.on) && !userPaused;
+
+function wordsMoved(final) {
+  heardAt = performance.now();
+  heardFinalLast = final;
+}
+
+function releaseHeld() {
+  clearTimeout(heldTimer);
+  if (!held.length) return;
+  const left = holdSpeech() ? core.holdWait({ now: performance.now(), heardAt, finalLast: heardFinalLast, tentative: Boolean(session?.tentative), heldSince }) : 0;
+  if (left > 0) { heldTimer = setTimeout(releaseHeld, left + 15); return; }
+  const list = held;
+  held = [];
+  heldSince = 0;
+  // A size that changed or went while it waited ("forty" heard as "neck 40", then rewritten) is not read.
+  const nowValues = card ? settleValues(card) : {};
+  for (const item of list) {
+    if (item.raw !== undefined && nowValues[String(item.key).replace(/^f:/, '')] !== item.raw) continue;
+    sayNow(item);
+  }
+}
+
+function onClipStart(item) {
+  if (item.field && pocket) pocket.setLast(fieldLabel(item.garment || card.garment, item.field), item.value);
+  // On a loudspeaker the microphone would hear the clip: outgoing audio pauses while it plays.
+  clearTimeout(resumeTimer);
+  if (!earphones && listener?.on) listener.pause();
+}
+
+function onClipEnd() {
+  if (earphones || player?.busy) return;
+  clearTimeout(resumeTimer);
+  resumeTimer = setTimeout(() => listener?.resume(), LOUDSPEAKER_TAIL_MS);
+}
+
+// A message: in the Measure screen's box, or as a toast elsewhere.
+function notify(msg) {
+  if (screen === 'measure' && mview) mview.box.warn(msg);
+  else toast(msg);
+}
+
+/* ---------- the draft: kept on the phone after every change ---------- */
+
+function keepDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(writeDraft, 200);
+}
+
+function writeDraft() {
+  clearTimeout(draftTimer);
+  if (!session || !db) return;
+  const { segments, edits, base, tentative } = session;
+  const all = tentative ? [...segments, tentative] : segments;
+  db.setDraft({ segments: all, edits, base, cardId: currentRec?.id ?? null, savedSig, previous: session.previous, at: Date.now() });
+}
+
+async function restoreDraft() {
+  const d = await db.getDraft();
+  if (!d || !Array.isArray(d.segments) || Date.now() - (d.at || 0) > 12 * 3600_000) return false;
+  if (!d.segments.length && !(d.edits || []).length) return false;
+  card = d.base && typeof d.base === 'object' ? core.applyActions(d.base, []) : core.emptyCard();
+  startSession();
+  Object.assign(session, { segments: d.segments, edits: d.edits || [], previous: d.previous || null });
+  settle = core.createSettle({});
+  currentRec = d.cardId ? (await db.getCard(d.cardId)) ?? null : null;
+  savedSig = currentRec ? d.savedSig ?? null : null;
+  // Everything in the draft was heard before: mark it as already read back.
+  const r = core.replay(core.assemble(d.segments, '').text, { base: session.base, edits: session.edits, previous: session.previous, now: new Date() });
+  session.firedUpTo = core.assemble(d.segments, '').text.length;
+  core.observe(settle, readableValues(r.card).map(({ key, value }) => ({ field: key, value, committed: true, step: 'draft' })), 0, { bulk: Infinity });
+  update();
+  return hasNums() && !isFresh();
 }
 
 function queueCommand(s, c) {
@@ -358,11 +649,9 @@ function queueCommand(s, c) {
     // Act on the card as it stood when the command was said.
     card = c.card;
     try {
-      if (c.name === 'save') await save();
-      else if (c.name === 'send') await send();
-      else if (c.name === 'readback') await readBack();
+      await screenCommand(c.name);
     } catch (err) {
-      toast(err.message || 'Something went wrong', 'warn');
+      notify(err.message || T().wrong);
     }
     if (session === s) update();
   });
@@ -373,7 +662,8 @@ function nextCard(s, c) {
   const next = core.afterNewCard(s, c.end);
   const tentative = s.tentative;
   resetSession();
-  card = core.emptyCard();
+  // The next card starts on Shirt, as the screen shows (and as a new card from a tap does).
+  card = core.applyActions(core.emptyCard(), [{ type: 'garment', garment: 'shirt' }]);
   startSession();
   Object.assign(session, { segments: next.segments, edits: next.edits, firedUpTo: next.firedUpTo, tentative });
   update();
@@ -385,7 +675,7 @@ function lookForEarlier(s, r, committedLength) {
   const rep = r.commands.filter((c) => c.name === 'repeat' && c.start >= r.cardStart).at(-1);
   if (!rep) return;
   const phone = digits(rep.card.customer?.phone);
-  const garment = rep.card.garment || known?.orders?.[0]?.garment || '';
+  const garment = rep.card.garment || lastGarmentOf(phone) || '';
   const ready = phone.length === 10 && Boolean(garment);
   if (!ready && rep.end > committedLength) return;
   const key = `${phone}|${garment}`;
@@ -396,704 +686,1176 @@ function lookForEarlier(s, r, committedLength) {
   });
 }
 
-// The strip shows the whole transcript while there is one; a message stays until new words come.
-function showHeard(s, r, committedLength) {
-  if (!r.text) {
-    s.shown = '';
-    if (line?.kind === 'heard') quiet();
-    return;
-  }
-  if (s.shown === r.text && line?.kind !== 'heard') return;
-  s.shown = r.text;
-  line = { kind: 'heard', build: (n) => transcriptInto(n, r, committedLength), undoable: true };
-  renderStrip();
-}
-
-// Committed words in ink, words not understood marked, the tentative tail in pencil.
-function transcriptInto(node, r, committedLength) {
-  const text = r.text;
-  const flat = (a, b) => text.slice(a, b).replace(/\n/g, ' ');
-  const span = (cls, str) => { const e = document.createElement('span'); e.className = cls; e.textContent = str; return e; };
-  let pos = 0;
-  for (const l of r.leftover || []) {
-    if (l.end > committedLength || l.start < pos) continue;
-    node.append(flat(pos, l.start), span('tx-lost', flat(l.start, l.end)));
-    pos = l.end;
-  }
-  node.append(flat(pos, committedLength));
-  if (text.length > committedLength) node.append(span('tx-tail', flat(committedLength, text.length)));
-  if (micState === 'listening') node.append(span('tx-caret', ''));
-}
-
 /* ---------- commands ---------- */
 
-// The customer's last order for the garment on the card (as it will be after `pending`).
+function lastGarmentOf(phone) {
+  const c = customers.find((x) => x.phone === phone);
+  if (!c) return null;
+  return Object.entries(c.lastByGarment || {}).sort((a, b) => String(b[1].date).localeCompare(String(a[1].date)))[0]?.[0] ?? null;
+}
+
+function previousFor(phone, garment) {
+  return core.lastOrderFor(allCards, digits(phone), garment, { excludeId: currentRec?.id ?? null });
+}
+
 async function fetchPrevious(pending) {
-  const m = T().msg;
+  const t = T();
   const phone = digits(pending.customer?.phone);
-  if (phone.length !== 10) { toast(m.needPhone, 'warn'); return null; }
-  const garment = pending.garment || known?.orders?.[0]?.garment;
-  if (!garment) { toast(m.needGarment, 'warn'); return null; }
-  try {
-    const order = await api(`/api/customers/${phone}/last?garment=${encodeURIComponent(garment)}`);
-    earlier = { id: order.id, garment: order.garment, unit: order.unit, measurements: order.measurements };
-    toast(m.loaded(pad(order.id)));
-    return { garment: order.garment, unit: order.unit, measurements: order.measurements };
-  } catch (err) {
-    toast(err.status === 404 ? m.noEarlier(garmentLabel(garment)) : err.message, 'warn');
-    return null;
-  }
+  if (phone.length !== 10) { notify(t.needPhone); return null; }
+  const garment = pending.garment || lastGarmentOf(phone);
+  if (!garment) { notify(t.needGarment); return null; }
+  const order = previousFor(phone, garment);
+  if (!order) { notify(t.noEarlier(garmentLabel(garment))); return null; }
+  earlier = { serial: order.serial, garment: order.garment, unit: order.unit, measurements: order.measurements };
+  toast(t.loaded(order.serial ? pad(order.serial) : '—'));
+  return { garment: order.garment, unit: order.unit, measurements: order.measurements };
 }
 
-async function save() {
-  const m = T().msg;
-  const p = orderPayload();
-  if (p.customer.phone.length !== 10) { toast(m.needPhone, 'warn'); $('#cust-phone').focus(); return null; }
-  if (!p.garment) { toast(m.needGarment, 'warn'); return null; }
-  if (!Object.keys(p.measurements).length) { toast(m.needNums, 'warn'); return null; }
-  const sig = JSON.stringify(p);
-  if (saved && saved.sig === sig) { toast(m.already(pad(saved.id))); return saved; }
-  const warns = core.warnings(card) || [];
-  if (warns.length && confirmSig !== sig) {
+function allWarnings() {
+  return [...(core.warnings(card) || []), ...(core.moneyWarnings(card) || [])];
+}
+
+function speakWarningOf(w) {
+  const l = clipLang();
+  if (w.kind === 'price' || w.kind === 'advance') return [`p.${w.kind}`, ...core.speakValue(w.value, { lang: l }), 'p.check'];
+  const unit = Number.isInteger(w.index) ? core.itemsOf(card)[w.index]?.unit : card.unit;
+  return core.speakWarning(w.field, w.value, { unit: unit || 'in', lang: l });
+}
+
+// Saved on the phone first (IndexedDB); the backup loop sends it to the shop's server.
+async function save({ quiet = false, silentWarn = false } = {}) {
+  const t = T();
+  if (!shop) return null;
+  if (!card.garment) { notify(t.needGarment); return null; }
+  if (!hasNums()) { notify(t.needNums); return null; }
+  const sig = sigOf();
+  if (currentRec && savedSig === sig) return currentRec;
+  const warns = allWarnings();
+  if (warns.length && confirmSig !== sig && !silentWarn) {
     confirmSig = sig;
-    toast(m.keepOdd(hi() ? warns[0].messageHi : warns[0].message), 'warn');
+    // Every warning, on screen and in the earphone: "chest four hundred, check".
+    notify(t.checkThese(warns.map((w) => (hi() ? w.messageHi : w.message)).join(' ')));
+    warns.forEach((w, n) => speakOut(speakWarningOf(w), { key: `w:${n}` }));
     return null;
   }
   try {
-    let order = null;
-    if (saved) {
-      try { order = await api(`/api/orders/${saved.id}`, { method: 'PUT', body: sig }); }
-      catch (err) { if (err.status !== 404) throw err; }
-    }
-    if (!order) order = await api('/api/orders', { method: 'POST', body: sig });
-    saved = { id: order.id, sig };
-    store.set('tt.examples', 'done');
-    guided = false;
-    // The stamp says it; the strip goes quiet.
-    line = null;
-    thump = true;
-    trayOpen = false;
-    render([]);
-    lookupCustomer(true);
-    return saved;
-  } catch (err) {
-    toast(m.notSaved(err.message), 'warn');
-    return null;
-  }
-}
-
-function cardUrl(id) {
-  return `${location.origin}/card/${id}`;
-}
-
-function whatsappUrl(id) {
-  const text = core.receiptText(card, { shopName: config.shopName, cardUrl: cardUrl(id) });
-  return `https://wa.me/91${digits(card.customer.phone)}?text=${encodeURIComponent(text)}`;
-}
-
-async function send() {
-  const m = T().msg;
-  if (digits(card.customer?.phone).length !== 10) { toast(m.needPhone, 'warn'); return; }
-  const s = isFresh() ? saved : await save();
-  if (!s) return;
-  const url = whatsappUrl(s.id);
-  sentSig = s.sig;
-  line = null;
-  render([]);
-  const w = window.open(url, '_blank');
-  if (w) {
-    try { w.opener = null; } catch { /* cross origin */ }
-  } else {
-    // Speech is not a click, so the browser may hold the new tab back: one tap opens it.
-    say('warn', (n) => {
-      const a = document.createElement('a');
-      a.href = url; a.target = '_blank'; a.rel = 'noopener';
-      a.textContent = m.blocked;
-      n.append(a);
+    const now = new Date().toISOString();
+    const prev = currentRec ? ((await db.getCard(currentRec.id)) ?? currentRec) : null;
+    const rec = core.toRecord(card, {
+      prev,
+      id: prev?.id ?? crypto.randomUUID(),
+      serial: prev?.serial ?? await db.nextSerial(),
+      now,
+      transcript: session?.text ?? prev?.transcript ?? '',
+      edits: (session?.edits ?? []).filter((e) => !e.known),
     });
+    if (rec !== prev) await db.putCard(rec);
+    currentRec = rec;
+    savedSig = sig;
+    await refreshCards();
+    sync?.kick();
+    if (!quiet) speakOut(core.speakPhrase('saved'));
+    armIdle();
+    writeDraft();
+    return currentRec;
+  } catch (err) {
+    notify(t.notSaved(err.message));
+    return null;
   }
 }
 
+// "Send" said on the Measure screen: the card is saved and the wrap-up page asks for what is
+// still missing (price, date, phone); the receipt goes from there with a tap.
+async function send() {
+  if (!shop) return;
+  if (screen === 'wrap') return;
+  if (!hasNums()) { notify(T().needNums); return; }
+  const rec = isFresh() ? currentRec : await save({ quiet: true });
+  if (!rec) return;
+  stopMeasuring();
+  openWrap({ from: 'measure' });
+}
+
+// The whole card, from clips: each garment, its sizes in card order, then the money.
 async function readBack() {
-  const text = core.readBack(card, hi() ? 'hi' : 'en');
-  toast(text);
-  if (!canSpeak) return;
-  listener?.pause();
-  await speak(text, lang);
-  listener?.resume();
+  const l = clipLang();
+  const names = [];
+  core.itemsOf(card).forEach((it) => {
+    names.push(...core.speakGarment(it.garment));
+    for (const f of rowIds(it, it.garment)) {
+      if (typeof it.measurements[f] === 'number') names.push(...core.speakField(f, it.measurements[f], { unit: it.unit, lang: l }));
+    }
+    if (it.price != null) names.push('p.price', ...core.speakValue(it.price, { lang: l }));
+  });
+  const { advance, balance } = core.moneyOf(card);
+  if (advance != null) names.push('p.advance', ...core.speakValue(advance, { lang: l }));
+  if (balance != null) names.push('p.balance', ...core.speakValue(Math.max(balance, 0), { lang: l }));
+  speakOut(names, { key: 'readback' });
 }
 
-/* ---------- customer lookup ---------- */
+/* ---------- customer lookup, on the phone ---------- */
 
-let lookupSeq = 0;
-async function lookupCustomer(force = false) {
+function lookupCustomer() {
   const phone = digits(card.customer?.phone);
-  const seq = ++lookupSeq;
-  if (phone.length !== 10) { known = null; renderRepeat(); return; }
-  if (!force && known?.phone === phone) return;
-  try {
-    const c = await api(`/api/customers/${phone}`);
-    if (seq !== lookupSeq) return;
-    known = c;
-    if (session) knownName(c.name);
-    else if (!card.customer?.name && c.name) apply([{ type: 'customer', phone, name: c.name }], { flash: true });
-  } catch {
-    if (seq !== lookupSeq) return;
-    known = { phone, name: '', orders: [] };
-    if (session) knownName('');
-  }
-  renderRepeat();
+  if (phone.length !== 10) return;
+  const c = customers.find((x) => x.phone === phone);
+  if (session) knownName(c?.name || '');
+  else if (!card.customer?.name && c?.name) apply([{ type: 'customer', phone, name: c.name }], { flash: true });
 }
 
-// While a transcript runs, the register's name for this phone sits underneath everything said,
-// so a name spoken with the number wins over it.
+// "customer Ravi", "Ravi ending 3210": looked up in this phone's customers by sound.
+function lookByName(s, r, committedLength) {
+  const cust = r.card.customer || {};
+  if (!cust.name || digits(cust.phone).length === 10) { if (matches.length) { matches = []; renderMatches(); } return; }
+  const spans = r.spans?.['customer.name'] || [];
+  const end = spans.at(-1)?.end ?? 0;
+  if (end > committedLength) return;
+  const key = `${core.nameKey(cust.name)}|${cust.ending || ''}|${end}`;
+  if (s.nameTried === key) return;
+  s.nameTried = key;
+  const found = core.matchCustomers(customers, cust);
+  if (found.length === 1) {
+    matches = [];
+    s.edits.push({ at: end, known: 'phone', actions: [{ type: 'customer', phone: found[0].phone, name: found[0].name }] });
+    speakOut(core.speakPhrase('customerFound'), { key: 'customer' });
+    queueMicrotask(update);
+  } else {
+    matches = found.slice(0, 6);
+    if (!found.length) speakOut(core.speakPhrase('newCustomer'), { key: 'customer' });
+  }
+  renderMatches();
+}
+
+function renderMatches() {
+  mview?.matches(matches.map((c) => ({ ...c, label: `${c.name || T().noName} · ${prettyPhone(c.phone)}` })), (c) => {
+    matches = [];
+    renderMatches();
+    apply([{ type: 'customer', phone: c.phone, name: c.name }]);
+  });
+}
+
 function knownName(name) {
   const before = session.edits.length;
-  session.edits = session.edits.filter((e) => !e.known);
+  session.edits = session.edits.filter((e) => e.known !== true);
   if (name) session.edits.unshift({ at: 0, known: true, actions: [{ type: 'customer', name }] });
   if (name || session.edits.length !== before) update();
 }
 
-/* ---------- editing a value in place, beside its line ---------- */
+/* ---------- the Measure screen ---------- */
 
-function openFieldEdit(field) {
-  const form = $('#field-edit');
-  const input = $('#field-input');
-  const anchor = flat?.boxOf(field)?.isConnected ? flat.boxOf(field) : document.querySelector(`.mdim[data-dim="${field}"] .mdim-value`);
-  if (!anchor) return;
-  editing = field;
-  form.hidden = false;
-  const host = (form.offsetParent ?? $('#pattern')).getBoundingClientRect();
-  const r = anchor.getBoundingClientRect();
-  const w = Math.max(r.width + 8, 72);
-  // The editor carries the field's own name, so it may sit right over the label it replaces.
-  $('#field-name').textContent = fieldLabel(field, true);
-  $('#field-name').lang = hi() ? 'hi' : 'en';
-  form.style.setProperty('--w', `${Math.round(w)}px`);
-  const fw = form.offsetWidth; const fh = form.offsetHeight;
-  form.style.left = `${Math.round(Math.min(Math.max(r.left + r.width / 2 - fw / 2 - host.left, 4), host.width - fw - 4))}px`;
-  form.style.top = `${Math.round(Math.max(r.top + r.height / 2 - fh / 2 - host.top, 0))}px`;
-  const v = card.measurements[field];
-  input.value = v === undefined ? '' : formatValue(v, card.unit);
-  input.setAttribute('aria-label', fieldLabel(field));
-  for (const n of document.querySelectorAll('[data-dim]')) n.classList.toggle('is-editing', n.dataset.dim === field);
-  input.focus();
-  input.select();
-}
-
-function closeFieldEdit(keep = true) {
-  if (!editing) return;
-  const field = editing;
-  const raw = $('#field-input').value.trim().replace('¼', '.25').replace('½', '.5').replace('¾', '.75').replace(/\s+/g, '');
-  editing = null;
-  $('#field-edit').hidden = true;
-  for (const n of document.querySelectorAll('.is-editing')) n.classList.remove('is-editing');
-  if (!keep || !raw) return;
-  const v = Number.parseFloat(raw);
-  if (!(Number.isFinite(v) && v > 0)) { toast(T().msg.notNumber, 'warn'); return; }
-  if (v === card.measurements[field]) return;
-  quiet();
-  apply([{ type: 'set', field, value: v }]);
-}
-
-function openNoteEdit() {
-  const f = $('#note-edit');
-  f.hidden = false;
-  $('#note-btn').hidden = true;
-  const input = $('#note-input');
-  input.placeholder = T().notePh;
-  input.value = '';
-  input.focus();
-}
-
-function closeNoteEdit(keep = true) {
-  const f = $('#note-edit');
-  if (f.hidden) return;
-  const text = $('#note-input').value.trim();
-  f.hidden = true;
-  $('#note-btn').hidden = false;
-  if (keep && text) apply([{ type: 'note', text }]);
-}
-
-/* ---------- rendering ---------- */
-
-function fieldsOf(garment) {
-  return core.GARMENTS[garment]?.fields ?? [];
-}
+function fieldsOf(garment) { return core.GARMENTS[garment]?.fields ?? []; }
 
 // The garment's standard rows, then any other field that was spoken for this card.
-function rowIds(c = card, garment = c.garment) {
+function rowIds(c, garment = c.garment) {
   const base = garment ? fieldsOf(garment) : [];
   const extra = Object.keys(c.measurements || {}).filter((f) => !base.includes(f) && core.FIELDS[f]);
   return [...base, ...extra];
 }
+const rowsOf = (garment, measurements) => rowIds({ measurements }, garment);
 
-function flashEl(el) {
-  if (!el) return;
-  el.classList.remove('flash');
-  void el.offsetWidth;
-  el.classList.add('flash');
-  setTimeout(() => el.classList.remove('flash'), 1400);
+function railState() {
+  const items = core.itemsOf(card);
+  const ids = [...RAIL];
+  for (const it of items) if (!ids.includes(it.garment)) ids.push(it.garment);
+  return ids.map((id) => {
+    const it = items.find((x) => x.garment === id);
+    return { id, label: garmentLabel(id), has: Boolean(it && Object.keys(it.measurements).length), qty: it?.qty || 1 };
+  });
 }
 
-// A long name shrinks to fit its line rather than being cut off.
-function fitInput(input, max, min = 14) {
-  input.style.fontSize = '';
-  let size = max;
-  while (size > min && input.scrollWidth > input.clientWidth + 1) {
-    size -= 1;
-    input.style.fontSize = `${size}px`;
-  }
-}
-
-function renderCustomer(changed) {
-  const phoneEl = $('#cust-phone');
-  const nameEl = $('#cust-name');
-  const phone = digits(card.customer?.phone);
-  if (document.activeElement !== phoneEl) phoneEl.value = prettyPhone(phone);
-  if (document.activeElement !== nameEl) nameEl.value = card.customer?.name || '';
-  phoneEl.placeholder = T().phone;
-  nameEl.placeholder = T().name;
-  fitInput(nameEl, parseFloat(getComputedStyle(phoneEl).fontSize) || 19);
-  if (changed.includes('customer')) flashEl($('.cust'));
-}
-
-// "Same as last time" is offered only to a returning customer, and only before measuring starts.
-function renderRepeat() {
-  const btn = $('#repeat-btn');
-  const phone = digits(card.customer?.phone);
+function completeNow() {
   const g = card.garment;
-  const orders = known && known.phone === phone ? known.orders || [] : [];
-  const match = g ? orders.some((o) => o.garment === g) : orders.length > 0;
-  btn.hidden = hasNums() || !match;
-  $('#repeat-label').textContent = T().same(g ? garmentLabel(g) : '');
+  return Boolean(g) && fieldsOf(g).every((f) => typeof card.measurements[f] === 'number');
 }
 
-// Garment tabs along the top of the pattern paper: each shows its own outline.
-function renderTabs() {
-  const wrap = $('#garments');
-  const ids = Object.keys(core.GARMENTS);
-  if (wrap.childElementCount !== ids.length) {
-    wrap.replaceChildren(...ids.map((id) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'garment';
-      b.dataset.garment = id;
-      const s = silhouette(id);
-      b.innerHTML = `<svg class="g-sil" viewBox="${s.viewBox}" aria-hidden="true"><path d="${s.d}"/></svg><span class="g-name"></span>`;
-      b.addEventListener('click', () => {
-        if (card.garment === id) return;
-        quiet();
-        apply([{ type: 'garment', garment: id }]);
-      });
-      return b;
-    }));
-  }
-  for (const b of wrap.children) {
-    const n = b.querySelector('.g-name');
-    n.textContent = garmentLabel(b.dataset.garment);
-    n.lang = hi() ? 'hi' : 'en';
-    b.setAttribute('aria-pressed', String(b.dataset.garment === card.garment));
-  }
-  wrap.classList.toggle('is-open', !card.garment);
-}
-
-function renderDrawing(changed) {
-  const ghost = !card.garment;
-  const garment = card.garment || 'shirt';
-  const svg = $('#flat');
-  const fields = rowIds(card, garment);
-  const labels = Object.fromEntries(fields.map((f) => [f, fieldLabel(f, true)]));
-  const key = `${garment}|${fields.join(',')}|${lang}|${ghost}|${wide()}`;
-  if (!flat || flat.key !== key) {
-    flat = renderFlat(svg, garment, {
-      fieldIds: fields, standardIds: fieldsOf(garment), labels, hindi: hi(), sayAgain: T().sayAgain, ghost,
-      // Tapping a blank on the pencilled shirt starts a shirt card and opens that blank.
-      onPick: (f) => {
-        if (card.garment) { openFieldEdit(f); return; }
-        quiet();
-        apply([{ type: 'garment', garment: 'shirt' }]);
-        requestAnimationFrame(() => openFieldEdit(f));
-      },
-      wide,
-      // Laptop: the drawing fills the paper down to the bottom of the window.
-      maxHeight: () => (wide() ? Math.max(440, innerHeight - drawingTop() - 40) : Math.max(320, innerHeight - 330)),
-    });
-    flat.key = key;
-  }
-  const warn = new Set((core.warnings(card) || []).map((w) => w.field));
-  const before = {};
-  if (earlier && earlier.garment === garment && (earlier.unit || 'in') === (card.unit || 'in')) {
-    for (const [f, v] of Object.entries(earlier.measurements || {})) before[f] = v;
-  }
-  flat.update(card.measurements, card.unit, changed, { warn, before });
-  svg.setAttribute('aria-label', ghost ? 'Measurements' : `${garmentLabel(garment)}, measurements`);
-
-  // Rows the drawing cannot hold cleanly are written in the margin, as a ruled list.
-  const rest = ghost ? [] : fields.filter((f) => !flat.drawn.has(f));
-  const margin = $('#margin');
-  margin.hidden = !rest.length;
-  margin.replaceChildren(...rest.map((f) => {
-    const li = document.createElement('li');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'mdim';
-    b.dataset.dim = f;
-    const v = card.measurements[f];
-    const has = typeof v === 'number';
-    b.dataset.value = has ? formatValue(v, card.unit) : '';
-    b.classList.toggle('is-empty', !has);
-    b.classList.toggle('is-warn', has && warn.has(f));
-    b.innerHTML = '<span class="mdim-name"></span><span class="mdim-old"></span><span class="mdim-value"></span>';
-    b.querySelector('.mdim-name').textContent = fieldLabel(f);
-    b.querySelector('.mdim-name').lang = hi() ? 'hi' : 'en';
-    const was = before[f];
-    b.querySelector('.mdim-old').textContent = has && typeof was === 'number' && was !== v ? formatValue(was, card.unit) : '';
-    b.querySelector('.mdim-value').textContent = has ? withUnit(v, card.unit) : '';
-    b.addEventListener('click', () => openFieldEdit(f));
-    if (changed.includes(f) && has) flashEl(b);
-    li.append(b);
-    return li;
-  }));
-
-  $('#paper-foot').hidden = ghost;
-  const from = $('#from-tag');
-  from.hidden = !earlier || earlier.garment !== card.garment;
-  if (earlier) from.textContent = T().from(pad(earlier.id));
-  for (const b of document.querySelectorAll('[data-unit]')) b.setAttribute('aria-pressed', String(b.dataset.unit === (card.unit || 'in')));
-}
-
-function renderStub(changed) {
+function renderMeasure(changed) {
+  if (!mview || !card) return;
   const t = T();
-  const started = Boolean(card.garment || digits(card.customer?.phone) || hasNums());
-  $('#stub').hidden = !started;
-  const del = $('#delivery');
-  del.value = card.deliveryDate || '';
-  const dh = $('#delivery-human');
-  dh.textContent = card.deliveryDate ? humanDate(card.deliveryDate) : t.delivery;
-  dh.lang = hi() && !card.deliveryDate ? 'hi' : 'en';
-  const dk = $('#delivery-k');
-  dk.hidden = !card.deliveryDate;
-  dk.textContent = t.due;
-  dk.lang = hi() ? 'hi' : 'en';
-  $('#delivery-btn').classList.toggle('is-set', Boolean(card.deliveryDate));
-  if (changed.includes('delivery')) flashEl($('#delivery-btn'));
-
-  const notes = $('#notes-list');
-  notes.replaceChildren(...(card.notes || []).map((n) => {
-    const li = document.createElement('li');
-    li.textContent = n;
-    return li;
-  }));
-  if (changed.includes('notes')) flashEl(notes.lastElementChild);
-
-  const fresh = isFresh();
-  const sent = Boolean(saved) && sentSig === saved.sig && fresh;
-  const stamp = $('#stamp');
-  stamp.hidden = !saved;
-  stamp.classList.toggle('is-stale', Boolean(saved) && !fresh);
-  $('#slip-no').textContent = saved ? `No. ${pad(saved.id)}` : '';
-  $('#stamp-state').textContent = sent ? t.sent : t.saved;
-  if (thump && !reduced()) { stamp.classList.remove('thump'); void stamp.offsetWidth; stamp.classList.add('thump'); }
-  thump = false;
-  // Sent: the counterfoil is torn off along its perforation.
-  const slip = $('#slip');
-  if (sent && !slip.classList.contains('is-sent')) {
-    slip.classList.add('is-sent');
-    if (!reduced()) { slip.classList.remove('tearing'); void slip.offsetWidth; slip.classList.add('tearing'); }
-  } else if (!sent) slip.classList.remove('is-sent', 'tearing');
-
-  const links = $('#stub-links');
-  links.replaceChildren();
-  if (saved) {
-    const a = document.createElement('a');
-    a.href = `/card/${saved.id}`;
-    a.className = 'tool';
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-print"/></svg><span></span>';
-    a.querySelector('span').textContent = t.print;
-    links.append(a);
-  }
+  const g = card.garment || 'shirt';
+  const unit = card.unit || 'in';
+  const fields = rowIds(card, g);
+  const art = artOf(g);
+  const newOnes = changed.filter((f) => fields.includes(f) && typeof card.measurements[f] === 'number');
+  if (newOnes.length) justField = newOnes.at(-1);
+  if (justField && typeof card.measurements[justField] !== 'number') justField = null;
+  const phone = digits(card.customer?.phone);
+  const prev = phone.length === 10 ? previousFor(phone, g) : null;
+  const warn = new Set((core.warnings(card) || []).filter((w) => !Number.isInteger(w.index) || w.index === core.activeIndex(card)).map((w) => w.field));
+  mview.render({
+    name: card.customer?.name || (phone ? `+91 ${prettyPhone(phone)}` : t.newCust),
+    ear: earphones,
+    rail: railState(),
+    garment: g,
+    fields,
+    values: card.measurements || {},
+    unit,
+    just: justField,
+    warn,
+    last: prev?.measurements ?? null,
+    extras: fields.filter((f) => !art.m[f] && typeof card.measurements[f] === 'number').map((f) => ({ field: f, value: card.measurements[f] })),
+  }, { fade: changed.includes('$garment'), land: newOnes.at(-1) ?? null });
+  renderAct();
+  renderBox();
 }
 
-const NEXT_ICON = { save: '#i-save', send: '#i-chat', new: '#i-blank' };
+const micLive = () => !userPaused && ['listening', 'starting', 'paused'].includes(micState);
 
-// The one thing to do next. While the card is being filled it is the mic; once the card is
-// complete it is Save; after saving, Send; after sending, the next customer.
-function nextStep() {
-  if (!card.garment && !hasNums()) return null;
-  if (!hasNums()) return null;
-  if (isFresh()) return sentSig === saved.sig ? { cmd: 'new', solid: true } : { cmd: 'send', solid: true };
-  return { cmd: 'save', solid: isComplete() };
+function renderAct() {
+  if (!mview) return;
+  // The Done tick shows once this garment has a size: quiet while sizes are missing, full when complete.
+  const some = Boolean(card?.garment) && Object.keys(card.measurements || {}).length > 0;
+  mview.setMic(micLive(), completeNow() ? true : some ? 'part' : false);
 }
 
-function renderNext() {
-  const step = nextStep();
-  for (const btn of document.querySelectorAll('[data-next]')) {
-    btn.hidden = !step;
-    if (!step) continue;
-    btn.dataset.cmd = step.cmd;
-    btn.classList.toggle('is-quiet', !step.solid);
-    btn.querySelector('use').setAttribute('href', NEXT_ICON[step.cmd]);
-    btn.querySelector('.next-label').textContent = T()[step.cmd];
-    btn.lang = hi() ? 'hi' : 'en';
-    if (step.cmd === 'send') btn.setAttribute('aria-label', T().sendLabel); else btn.removeAttribute('aria-label');
-  }
-  // Exactly one solid thing: the mic, unless an action has taken over.
-  const primary = Boolean(step?.solid);
-  $('#mic-dock').classList.toggle('has-primary', primary);
-  $('.tool-new').hidden = step?.cmd === 'new';
-}
-
-// First visit only, and only until the card is complete: the next sentence to try.
-function exampleNow() {
-  if (!core || !card || store.get('tt.examples') === 'done') return null;
-  const pick = (e) => (e ? (hi() && e.hi) || e.en : null);
-  if (!digits(card.customer?.phone) || !card.garment) return pick(EXAMPLES.customer);
-  if (!hasNums()) return pick(EXAMPLES[card.garment]);
-  return null;
-}
-
-function renderStatic() {
+// The bottom box: what was just said (understood words in ink, words not understood in grey with
+// "Add as note"), a hint when quiet, or a line to type into when there is no listening here.
+function renderBox() {
+  if (!mview || screen !== 'measure') return;
   const t = T();
-  document.documentElement.lang = hi() ? 'hi' : 'en';
-  for (const n of document.querySelectorAll('[data-i18n]')) {
-    const v = t[n.dataset.i18n];
-    if (typeof v === 'string') n.textContent = v;
+  const box = mview.box;
+  if (box.kind === 'saved') return;
+  const noListen = ['unsupported', 'denied', 'nomic', 'error'].includes(micState);
+  if (noListen && !session?.tentative) {
+    if (box.kind !== 'typing') {
+      box.typing(t.typeSize, t.typeLabel);
+      toast(micState === 'unsupported' ? t.noSpeech : t.micBlocked, 3200);
+    }
+    return;
   }
-  for (const n of document.querySelectorAll('[data-i18n-aria]')) {
-    const v = t[n.dataset.i18nAria];
-    if (typeof v === 'string') n.setAttribute('aria-label', v);
+  if (box.kind === 'typing' && !session?.tentative) return;
+  const s = session;
+  const r = s?.last?.r;
+  const committed = s?.last?.committedLength ?? 0;
+  if (s?.tentative) {
+    s.quietAt = 0;
+    box.words([{ text: s.tentative, kind: '' }], { speaking: true });
+    return;
   }
-  const lb = $('#lang-btn');
-  lb.dataset.lang = hi() ? 'en-IN' : 'hi-IN';
-  lb.textContent = hi() ? 'English' : 'हिंदी';
-  lb.lang = hi() ? 'en' : 'hi';
-  lb.setAttribute('aria-label', hi() ? 'Switch to English' : 'हिंदी में बदलें');
-  $('#say-input').placeholder = t.typePh;
-  $('#reg-search').placeholder = t.findPh;
-  setMic(micState);
+  if (!r?.text || box.kind === 'warn') {
+    if (box.kind === 'warn') return;
+    const returning = digits(card.customer?.phone).length === 10 && Boolean(previousFor(card.customer.phone, card.garment || 'shirt'));
+    if (!micLive()) box.idle(t.paused, 'off');
+    else box.idle(returning && !hasNums() ? t.hintBack : t.hint, 'first');
+    return;
+  }
+  if (!micLive() && box.kind !== 'saved') { box.idle(t.paused, 'off'); return; }
+  if (s.quietSeg !== s.segments.length) { s.quietSeg = s.segments.length; s.quietAt = 0; }
+  // A moment after the last words, the pill goes back to waiting (the faint drifting line).
+  if (s.quietAt && Date.now() >= s.quietAt && !s.tentative) {
+    const unusedNow = unusedPhrase(s, r, committed);
+    if (!unusedNow) { box.idle('', 'silent'); return; }
+  }
+  // The last utterance only, with the words the card did not use marked.
+  const start = r.text.lastIndexOf('\n', Math.max(0, committed - 1)) + 1;
+  const parts = [];
+  let pos = start;
+  for (const l of r.leftover || []) {
+    if (l.end <= start || l.start >= committed) continue;
+    const a = Math.max(l.start, start);
+    if (a > pos) parts.push({ text: r.text.slice(pos, a), kind: '' });
+    parts.push({ text: r.text.slice(a, l.end), kind: 'lost' });
+    pos = l.end;
+  }
+  if (committed > pos) parts.push({ text: r.text.slice(pos, committed), kind: '' });
+  const unused = unusedPhrase(s, r, committed);
+  unusedKey = unused?.key ?? null;
+  box.words(parts, { note: unused ? t.addNote : '' });
+  if (!s.quietAt) {
+    s.quietAt = Date.now() + 2200;
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => { if (screen === 'measure') renderBox(); }, 2300);
+  }
+}
+let quietTimer = null;
+
+// Off-script speech is never dropped silently: the last committed stretch the card did not use
+// is offered as a note.
+function unusedPhrase(s, r, committedLength) {
+  const parts = (r.leftover || []).filter((l) => l.end <= committedLength && l.start >= (r.cardStart || 0));
+  let phrase = null;
+  for (const l of parts) {
+    if (phrase && l.start - phrase.end <= 8 && !/[\n\d]/.test(r.text.slice(phrase.end, l.start))) phrase.end = l.end;
+    else phrase = { start: l.start, end: l.end };
+  }
+  const text = phrase ? r.text.slice(phrase.start, phrase.end).replace(/\s+/g, ' ').trim() : '';
+  const lastStart = r.text.lastIndexOf('\n', Math.max(0, committedLength - 1)) + 1;
+  if (!text || phrase.start < lastStart || s.unusedDone.has(`${phrase.start}:${text}`)) return null;
+  return { key: `${phrase.start}:${text}`, text };
 }
 
-function renderTray() {
-  const open = trayOpen || micState === 'unsupported';
-  $('#console').dataset.tray = open ? 'open' : 'closed';
-  $('#kbd').setAttribute('aria-expanded', String(open));
+function addUnusedAsNote() {
+  if (!session || !unusedKey) return;
+  const text = unusedKey.slice(unusedKey.indexOf(':') + 1);
+  session.unusedDone.add(unusedKey);
+  unusedKey = null;
+  apply([{ type: 'note', text }]);
+  toast(T().noted);
 }
 
 function render(changed = []) {
-  renderCustomer(changed);
-  renderRepeat();
-  renderTabs();
-  renderDrawing(changed);
-  renderStub(changed);
-  renderNext();
-  renderTray();
-  renderStrip();
+  if (screen === 'measure') renderMeasure(changed);
+  else if (screen === 'wrap') wview?.render();
 }
 
-/* ---------- mic ---------- */
-
-function setMic(state, detail) {
-  micState = state;
-  const t = T();
-  const btn = $('#mic');
-  $('#mic-dock').dataset.state = state;
-  btn.setAttribute('aria-pressed', String(['listening', 'starting', 'paused'].includes(state)));
-  $('#mic-label').textContent = btn.getAttribute('aria-pressed') === 'true' ? t.micStop : t.micStart;
-  $('#mic-status').textContent = (state === 'error' ? null : detail) || t.mic[state] || '';
-  btn.disabled = state === 'unsupported';
-  // Streaming failed and the browser cannot listen by itself: typing is what is left.
-  if (state === 'error' && !speechSupported) trayOpen = true;
-  document.body.classList.toggle('no-speech', state === 'unsupported');
-  if (core) renderTray();
-  // The caret at the end of the transcript shows only while listening.
-  if (core && line?.kind === 'heard') renderStrip();
+// Start a new card for a customer (or none yet) and open the Measure screen. Call from a tap.
+function startCard({ phone = '', name = '' } = {}, { from = 'home', garment = null } = {}) {
+  resetSession();
+  card = core.emptyCard();
+  const actions = [];
+  if (phone || name) actions.push({ type: 'customer', ...(phone ? { phone } : {}), ...(name ? { name } : {}) });
+  const g = garment || (phone && lastGarmentOf(phone)) || 'shirt';
+  actions.push({ type: 'garment', garment: core.GARMENTS[g] ? g : 'shirt' });
+  card = core.applyActions(card, actions);
+  measureFrom = from;
+  wrapFrom = 'measure';
+  openMeasure();
 }
 
-function setLang(next) {
-  lang = next;
-  store.set('tt.lang', next);
-  document.documentElement.dataset.speech = next;
-  listener?.setLang(next);
-  renderStatic();
-  line = null;
-  if (card) { flat = null; render([]); }
-  if (document.body.dataset.view === 'register') loadRegister();
+function openMeasure() {
+  userPaused = false;
+  mview.box.idle(T().hint, 'first');
+  go('measure');
+  startMeasuring();
 }
 
-/* ---------- views ---------- */
+function leaveMeasure() {
+  stopMeasuring();
+  mview?.closeEditor();
+  if (session) writeDraft();
+}
 
-async function showView(name) {
-  const reg = name === 'register';
-  document.body.dataset.view = name;
-  $('#card').hidden = reg;
-  $('#register').hidden = !reg;
-  $('#console').hidden = reg;
-  for (const a of document.querySelectorAll('a[data-view]')) {
-    if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
-    else a.removeAttribute('aria-current');
+// A garment tab tapped but never measured leaves the card (Done, Back, the wrap-up page).
+function dropBlank() {
+  const drop = blankItems(core.itemsOf(card));
+  if (drop.length) apply(drop.map((index) => ({ type: 'removeItem', index })), { flash: false });
+}
+
+// The Measure screen's back arrow: back to where Measure was opened from, never on to the
+// wrap-up page. Sizes taken are kept (saved) first.
+async function measureBack() {
+  dropBlank();
+  if (hasNums() && !isFresh()) {
+    const rec = await save({ quiet: true, silentWarn: true });
+    if (!rec) return;
   }
-  window.scrollTo(0, 0);
-  if (reg) await loadRegister();
-  else flat?.layout(true);
+  if (screen !== 'measure') return;
+  if (hasNums()) closeCard();
+  if (measureFrom === 'who') { who.open(); return; }
+  go(measureFrom === 'order' || measureFrom === 'customer' ? measureFrom : 'home', { back: true });
 }
 
-async function loadRegister() {
-  const list = $('#register-list');
-  try {
-    registerRows = await api('/api/orders?limit=60');
-    renderRegister();
-  } catch {
-    const li = document.createElement('li');
-    li.className = 'register-empty';
-    li.textContent = T().msg.loadFail;
-    list.replaceChildren(li);
-  }
-}
-
-function renderRegister() {
-  const list = $('#register-list');
+// Done: this garment's sizes are in. The card is saved, then the wrap-up page asks for the
+// price, the ready-by date and the receipt.
+async function finishGarment({ spoken = false } = {}) {
   const t = T();
-  const q = $('#reg-search').value.trim().toLowerCase();
-  const qd = digits(q);
-  const rows = registerRows.filter((o) => !q
-    || (qd && (o.customer?.phone || '').includes(qd))
-    || (o.customer?.name || '').toLowerCase().includes(q));
-  if (!rows.length) {
-    const li = document.createElement('li');
-    li.className = 'register-empty';
-    li.textContent = registerRows.length ? t.msg.none : t.msg.empty;
-    list.replaceChildren(li);
+  dropBlank();
+  if (!card.garment || !Object.keys(card.measurements || {}).length) { notify(t.sayFirst); return; }
+  if (!completeNow()) {
+    const missing = fieldsOf(card.garment).filter((f) => typeof card.measurements[f] !== 'number').length;
+    const sig = sigOf();
+    if (spoken && doneAsked !== sig) { doneAsked = sig; notify(t.moreToGo(missing)); return; }
+  }
+  const rec = await save();
+  if (!rec) return;
+  doneAsked = null;
+  const n = Object.keys(card.measurements).length;
+  mview.box.saved(t.saved(garmentLabel(card.garment), n));
+  stopMeasuring();
+  setTimeout(() => { if (screen === 'measure') openWrap({ from: 'measure' }); }, 1000);
+}
+
+// The voice pill: the mic is the on/off switch; the tick is Done.
+function onAct(s) {
+  if (s === 'done') { finishGarment(); return; }
+  if (s === 'on') {
+    userPaused = false;
+    unlockAudio();
+    startMeasuring();
+    renderBox(); renderAct();
     return;
   }
-  list.replaceChildren(...rows.map((o) => {
-    const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.href = `/card/${o.id}`;
-    a.className = 'reg-row';
-    const s = silhouette(o.garment);
-    a.innerHTML = `<span class="reg-no"><span>No.</span><b></b></span><strong class="reg-who"></strong>
-      <span class="reg-meta"><svg class="reg-sil" viewBox="${s.viewBox}" aria-hidden="true"><path d="${s.d}"/></svg><span class="reg-garment"></span><span class="reg-phone"></span></span>
-      <span class="reg-due"></span>`;
-    a.querySelector('.reg-no b').textContent = pad(o.id);
-    a.querySelector('.reg-no').setAttribute('aria-label', `No. ${pad(o.id)}`);
-    a.querySelector('.reg-who').textContent = o.customer?.name || t.noName;
-    a.querySelector('.reg-phone').textContent = prettyPhone(o.customer?.phone);
-    a.querySelector('.reg-garment').textContent = garmentLabel(o.garment);
-    a.querySelector('.reg-garment').lang = hi() ? 'hi' : 'en';
-    const due = a.querySelector('.reg-due');
-    // Only the date that matters at the counter: when it is due.
-    if (o.deliveryDate) {
-      due.innerHTML = '<span class="reg-due-k"></span><span class="reg-due-d"></span>';
-      due.querySelector('.reg-due-k').textContent = t.due;
-      due.querySelector('.reg-due-k').lang = hi() ? 'hi' : 'en';
-      due.querySelector('.reg-due-d').textContent = humanDate(o.deliveryDate);
-      due.setAttribute('aria-label', `${t.delivery} ${humanDate(o.deliveryDate)}`);
+  // Off: the microphone is really closed until it is tapped again.
+  userPaused = true;
+  stopMeasuring();
+  renderBox(); renderAct();
+}
+
+/* ---------- the measuring loop: mic, pocket screen, pause ---------- */
+
+// Unlocks audio (this is the tap iPhone needs), loads the clips, opens the mic and the speech
+// socket, and puts the pocket screen up after 5 seconds.
+function startMeasuring() {
+  unlockAudio();
+  loadClips(clipLang());
+  if (!listener?.supported) { setMic('unsupported'); return; }
+  if (!listener.on) listener.start();
+  pocket?.keepAwake(true);
+  clearTimeout(pocketTimer);
+  if (matchMedia('(pointer: coarse)').matches) {
+    pocketTimer = setTimeout(() => { if (listener?.on && screen === 'measure') pocket?.show(); }, POCKET_AFTER_MS);
+  }
+  guessEarphones();
+}
+
+function stopMeasuring() {
+  clearTimeout(pocketTimer);
+  clearTimeout(idleTimer);
+  idleTimer = null;
+  if (listener?.on) listener.stop();
+  pocket?.hide();
+  pocket?.keepAwake(false);
+  hearing(false);
+}
+
+function armIdle() {
+  clearTimeout(idleTimer);
+  if (!listener?.on) { idleTimer = null; return; }
+  idleTimer = setTimeout(() => { idleTimer = null; if (isFresh()) stopMeasuring(); }, IDLE_AFTER_SAVE_MS);
+}
+function touchIdle() { if (idleTimer) armIdle(); }
+
+// Leaving the app or locking the phone: keep what was heard, save the draft, close the socket.
+function pauseForLeaving() {
+  if (!listener?.on) return;
+  if (session?.tentative) {
+    dropFinal = session.tentative;
+    session.segments.push(session.tentative);
+    session.tentative = '';
+    update();
+  }
+  writeDraft();
+  userPaused = true;
+  stopMeasuring();
+  renderBox(); renderAct();
+}
+
+// An earphone pulled out (or put in): rebuild the audio path, reconnect, ask for the last words again.
+let deviceTimer = null;
+function onDeviceChange() {
+  guessEarphones();
+  clearTimeout(deviceTimer);
+  deviceTimer = setTimeout(async () => {
+    if (!listener?.on) return;
+    listener.stop();
+    await reviveAudio();
+    listener.start();
+    speakOut(core.speakPhrase('sayAgain'), { key: 'sayAgain' });
+  }, 400);
+}
+
+// The earphones pill: what the phone's device list says (names are known once the mic is
+// allowed), unless the tailor has set it by hand.
+function guessEarphones() {
+  const md = navigator.mediaDevices;
+  if (!md?.enumerateDevices || earSetByHand) return;
+  md.enumerateDevices().then((list) => {
+    const named = list.filter((d) => (d.kind === 'audiooutput' || d.kind === 'audioinput') && d.label);
+    if (!named.length || earSetByHand) return;
+    const on = named.some((d) => /airpods|buds|earphone|headphone|headset|bluetooth|hands-?free|wired|external|usb audio/i.test(d.label));
+    if (on !== earphones) { earphones = on; renderMeasure([]); }
+  }).catch(() => {});
+}
+
+function setMic(state) {
+  micState = state;
+  if (pocket?.on) pocket.setState(state === 'listening' ? T().pocket.listening : '');
+  if (screen === 'measure') { renderAct(); renderBox(); }
+  if (screen === 'wrap') {
+    if (['unsupported', 'denied', 'nomic', 'error'].includes(state)) { wrapMicOn = false; wview?.noSpeech(state); }
+    else wview?.micChanged();
+  }
+}
+
+/* ---------- "Who is it for?" ---------- */
+
+function setupWho() {
+  const root = $('#scr-who');
+  root.innerHTML = `<header class="topbar c-top">
+      <button class="icon-btn" type="button" data-act="w-back" data-tl="back">${IC.back}</button>
+      <span class="mkw">${markSVG()}</span>
+      <button class="lang" type="button" data-act="lang"></button>
+    </header>
+    <div class="w-main">
+      <div class="wstep" data-w="1">
+        <h1 class="q" id="wq1"><span data-t="who.q1"></span><em data-t="who.q2"></em></h1>
+        <div class="entry"><label class="uline"><input class="big smaller" data-f="who" type="text" autocomplete="off" enterkeyhint="next" data-ph="who.ph" aria-labelledby="wq1"></label>
+          <button class="mic" type="button" data-act="w-mic" data-tl="who.mic">${IC.mic}</button></div>
+        <p class="help w1-help" aria-live="polite"></p>
+        <div class="clist" role="list"></div>
+      </div>
+      <div class="wstep" data-w="2">
+        <h1 class="q" id="wq2"><span class="q2a"></span><em class="q2b"></em></h1>
+        <div class="entry w2-phone"><label class="uline"><span class="prefix">+91</span><input class="big" data-f="phone" type="tel" inputmode="numeric" autocomplete="off" placeholder="98765 43210" maxlength="17" aria-labelledby="wq2"></label>
+          <button class="mic" type="button" data-act="w-mic3" data-tl="who.mic">${IC.mic}</button></div>
+        <div class="entry w2-name"><label class="uline"><input class="big smaller" data-f="name" type="text" maxlength="100" autocomplete="off" data-ph="who.namePh" aria-labelledby="wq2"></label>
+          <button class="mic" type="button" data-act="w-mic2" data-tl="who.mic">${IC.mic}</button></div>
+        <p class="help w2-help" aria-live="polite"></p>
+      </div>
+      <div class="w-spacer"></div>
+      <button class="btn" type="button" data-act="w-next"></button>
+      <button class="link" type="button" data-act="w-skip" data-t="who.skip" hidden></button>
+    </div>`;
+  const W = { step: 1, kind: 'name', typed: '' };
+  const whoIn = $('[data-f="who"]', root);
+  const phoneIn = $('[data-f="phone"]', root);
+  const nameIn = $('[data-f="name"]', root);
+  const isDigits = (s) => /^[\d\s+]+$/.test(s.trim()) && /\d/.test(s);
+  const helpKey = () => (canDictate() ? 'who.help' : 'who.helpType');
+  function find(q) {
+    q = q.trim().toLowerCase();
+    if (!q) return [];
+    if (isDigits(q)) { const d = digits(q); return customers.filter((c) => c.phone.includes(d)).slice(0, 4); }
+    return customers.filter((c) => (c.name || '').toLowerCase().startsWith(q) || (c.name || '').toLowerCase().split(/\s+/).some((w) => w.startsWith(q))).slice(0, 4);
+  }
+  function mark(name, q) {
+    q = q.trim();
+    if (!q || isDigits(q)) return esc(name);
+    const lo = name.toLowerCase();
+    const i = lo.startsWith(q.toLowerCase()) ? 0 : lo.indexOf(` ${q.toLowerCase()}`) + 1;
+    if (i < 0 || (i === 0 && !lo.startsWith(q.toLowerCase()))) return esc(name);
+    return `${esc(name.slice(0, i))}<b>${esc(name.slice(i, i + q.length))}</b>${esc(name.slice(i + q.length))}`;
+  }
+  function noteOf(c) {
+    const gs = Object.entries(c.lastByGarment || {}).sort((a, b) => String(b[1].date).localeCompare(String(a[1].date))).map(([g]) => garmentLabel(g)).join(', ');
+    const n = Math.round((Date.now() - new Date(c.lastSeen).getTime()) / 86400000);
+    const a = T().ago;
+    const when = !c.lastSeen ? '' : n <= 0 ? a.today : n === 1 ? a.yesterday : n < 14 ? a.days(n) : n < 60 ? a.weeks(Math.round(n / 7)) : n < 365 ? a.months(Math.round(n / 30)) : a.years(Math.round(n / 365));
+    return [gs, when].filter(Boolean).join(' · ');
+  }
+  function renderList() {
+    const q = whoIn.value;
+    const list = $('.clist', root);
+    W.typed = q.trim();
+    if (!W.typed) { list.innerHTML = ''; return; }
+    const ms = find(q);
+    if (ms.length) {
+      list.innerHTML = ms.map((c, i) => `<button class="crow" type="button" role="listitem" data-phone="${esc(c.phone)}" style="animation-delay:${i * 30}ms">
+        <span class="tx"><span class="r1"><span class="cn">${mark(c.name || `+91 ${prettyPhone(c.phone)}`, q)}</span><span class="ph">${esc(prettyPhone(c.phone))}</span></span><span class="nt">${esc(noteOf(c))}</span></span></button>`).join('');
+    } else {
+      const shown = isDigits(W.typed) ? `+91 ${prettyPhone(digits(W.typed).slice(-10))}` : W.typed;
+      list.innerHTML = `<button class="crow new" type="button" role="listitem" data-phone="new"><span class="plus">${IC.plus}</span>
+        <span class="tx"><span class="cn">${esc(T()['who.new'])} <i>${esc(shown)}</i></span></span></button>`;
     }
-    li.append(a);
-    return li;
-  }));
+  }
+  function help(el, key, cls = '') { el.className = `help ${el.classList.contains('w2-help') ? 'w2-help' : 'w1-help'}${cls ? ` ${cls}` : ''}`; el.textContent = T()[key]; el.dataset.key = key; }
+  function show(step, back) {
+    W.step = step;
+    $$('.wstep', root).forEach((s) => { const on = +s.dataset.w === step; s.classList.toggle('cur', on); s.classList.toggle('back', on && Boolean(back)); });
+    const t = T();
+    const next = $('[data-act="w-next"]', root);
+    const skip = $('[data-act="w-skip"]', root);
+    if (step === 1) { next.textContent = t.next; skip.hidden = true; help($('.w1-help', root), helpKey()); }
+    else {
+      W.kind = isDigits(W.typed) ? 'name' : 'phone';
+      const p = W.kind === 'phone';
+      $('.q2a', root).textContent = t[p ? 'who.pq1' : 'who.nq1'];
+      $('.q2b', root).textContent = t[p ? 'who.pq2' : 'who.nq2'];
+      $('.w2-phone', root).style.display = p ? '' : 'none';
+      $('.w2-name', root).style.display = p ? 'none' : '';
+      help($('.w2-help', root), p && !canDictate() ? 'who.phelp' : helpKey());
+      next.textContent = t['who.start'];
+      skip.hidden = false;
+      setTimeout(() => (p ? phoneIn : nameIn).focus({ preventScroll: true }), 60);
+    }
+    $$('.mic', root).forEach((m) => { m.hidden = !canDictate(); });
+  }
+  function begin(second) {
+    const typed = W.typed;
+    const d = isDigits(typed);
+    const phone = d ? digits(typed).slice(-10) : digits(second || '');
+    const name = d ? (second || '').trim() : typed;
+    startCard({ phone: phone.length === 10 ? phone : '', name }, { from: 'who' });
+  }
+  whoIn.addEventListener('input', () => {
+    if ($('.w1-help', root).classList.contains('bad')) help($('.w1-help', root), helpKey());
+    whoIn.closest('.uline').classList.remove('bad'); // the red line goes once they type again
+    renderList();
+  });
+  phoneIn.addEventListener('input', () => { phoneIn.value = prettyPhone(phoneTen(phoneIn.value)); });
+  [whoIn, phoneIn, nameIn].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('[data-act="w-next"]', root).click(); } }));
+  root.addEventListener('click', (e) => {
+    const row = e.target.closest('.crow');
+    if (row) {
+      if (row.dataset.phone === 'new') show(2);
+      else { const c = customers.find((x) => x.phone === row.dataset.phone); startCard({ phone: c.phone, name: c.name }, { from: 'who' }); }
+      return;
+    }
+    const a = e.target.closest('[data-act]')?.dataset.act;
+    if (a === 'lang') cycleLang();
+    if (a === 'w-back') back();
+    if (a === 'w-mic') dictate({ input: whoIn, btn: e.target.closest('.mic'), help: $('.w1-help', root), helpKey: helpKey(), listenKey: 'who.say' });
+    if (a === 'w-mic3') dictate({ input: phoneIn, btn: e.target.closest('.mic'), help: $('.w2-help', root), helpKey: helpKey(), listenKey: 'who.sayNum', phone: true, next: $('[data-act="w-next"]', root) });
+    if (a === 'w-mic2') dictate({ input: nameIn, btn: e.target.closest('.mic'), help: $('.w2-help', root), helpKey: helpKey(), listenKey: 'who.say' });
+    if (a === 'w-skip') begin('');
+    if (a === 'w-next') {
+      if (W.step === 1) {
+        const q = whoIn.value.trim();
+        if (!q) { help($('.w1-help', root), 'who.empty', 'bad'); const u = whoIn.closest('.uline'); u.classList.remove('bad'); void u.offsetWidth; u.classList.add('bad'); return; }
+        const ms = find(q);
+        if (ms.length === 1 && ((ms[0].name || '').toLowerCase() === q.toLowerCase() || ms[0].phone === digits(q))) startCard({ phone: ms[0].phone, name: ms[0].name }, { from: 'who' });
+        else show(2);
+      } else {
+        const v = W.kind === 'phone' ? phoneIn.value : nameIn.value;
+        if (W.kind === 'phone' && digits(v).length && digits(v).length !== 10) { help($('.w2-help', root), 'who.badPhone', 'bad'); return; }
+        begin(v);
+      }
+    }
+  });
+  function back() { if (W.step === 2) show(1, true); else go('home', { back: true }); }
+  return {
+    back,
+    open() {
+      whoIn.value = ''; phoneIn.value = ''; nameIn.value = '';
+      renderList();
+      show(1);
+      go('who');
+      setTimeout(() => whoIn.focus({ preventScroll: true }), 80);
+    },
+    refresh() {
+      applyWords(root);
+      if (screen !== 'who') return;
+      renderList();
+      const keep = (el) => { if (el.dataset.key) el.textContent = T()[el.dataset.key]; };
+      show(W.step);
+      keep($('.w1-help', root)); keep($('.w2-help', root));
+    },
+  };
+}
+
+function openWho() { who.open(); }
+
+/* ---------- filling a field by voice (shop name, area, phone number, customer name) ---------- */
+
+let dictation = null;
+const canDictate = () => Boolean(speechSupported || (config?.speech === 'elevenlabs' && streamSupported));
+// phone: the field takes a phone number. The words heard fill it as digits while the tailor speaks;
+// at ten digits listening stops and `next` gets the focus. Words with no digit leave the field as it was.
+function dictate({ input, btn, help, helpKey = 'c.mic', listenKey = 'c.listen', failKey = 'c.noMic', phone = false, next = null }) {
+  const t = T();
+  let said = ''; // phone: the words committed so far
+  const finish = (keepHelp = false) => {
+    if (!dictation) return;
+    const d = dictation;
+    if (d.l !== l) return;
+    dictation = null;
+    d.btn.classList.remove('on');
+    try { d.l.stop(); } catch { /* already stopped */ }
+    if (!keepHelp) { d.help.className = d.help.className.replace(/\b(live|bad)\b/g, '').trim(); d.help.textContent = T()[helpKey]; }
+  };
+  if (dictation) { const same = dictation.btn === btn; dictation.stop(); if (same) return; }
+  const live = () => dictation?.l === l;
+  const fillPhone = (words) => {
+    const h = core.readPhoneWords(words);
+    if (h.digits && h.digits !== digits(input.value)) { input.value = h.digits; input.dispatchEvent(new Event('input')); }
+    return h;
+  };
+  const filled = () => { finish(); next?.focus({ preventScroll: true }); };
+  const l = createListener({
+    onInterim: (text) => {
+      if (phone) { if (live() && fillPhone(`${said} ${text}`).done) filled(); return; }
+      if (text) { input.value = text; input.dispatchEvent(new Event('input')); }
+    },
+    onFinal: (text) => {
+      if (phone) {
+        if (!live()) return;
+        said = `${said} ${text || ''}`;
+        const h = fillPhone(said);
+        if (h.digits.length === 10) filled();
+        else if (!h.digits) {
+          finish(true);
+          help.textContent = T()['c.noNum'];
+          help.className = `${help.className.replace(/\b(live|bad)\b/g, '').trim()} bad`;
+          setTimeout(() => { if (help.textContent === T()['c.noNum'] && !dictation) { help.className = help.className.replace(/\bbad\b/g, '').trim(); help.textContent = T()[helpKey]; } }, 3000);
+        }
+        return;
+      }
+      const v = String(text || '').trim().replace(/[.।]+$/, '');
+      if (v) { input.value = v; input.dispatchEvent(new Event('input')); }
+      finish();
+    },
+    onState: (s) => {
+      if (['denied', 'nomic', 'error', 'unsupported'].includes(s)) {
+        help.textContent = T()[failKey] || T()['c.noMic'];
+        help.className = `${help.className.replace(/\b(live|bad)\b/g, '').trim()} bad`;
+        finish(true);
+      }
+    },
+  }, { stream: config?.speech === 'elevenlabs' });
+  if (!l.supported) return;
+  l.setLang(speechLang());
+  dictation = { l, btn, help, stop: () => finish() };
+  btn.classList.add('on');
+  help.className = `${help.className.replace(/\b(live|bad)\b/g, '').trim()} live`;
+  help.textContent = t[listenKey];
+  if (!phone) input.value = '';
+  l.start();
+}
+
+/* ---------- the shop on this phone: sign-in, PIN, sign out ---------- */
+
+// After any sign-in: this phone now belongs to that shop. Cards of another shop are cleared,
+// the PIN check moves into IndexedDB, and every card of the shop is pulled.
+async function becomeShop(data) {
+  const before = await db.shop();
+  if (before && before.shopId !== data.shop.id) {
+    resetSession();
+    await db.clearShop();
+    card = core.emptyCard();
+  }
+  await db.setMeta('shopId', data.shop.id);
+  await db.setMeta('shopName', data.shop.name);
+  await db.setMeta('pinCheck', data.pinCheck);
+  auth.clearPinCheck();
+  shop = await db.shop();
+  shopInfo = data.shop;
+  markUnlocked();
+  authAsked = false; authWait = false;
+  sync.resume();
+  sync.start();
+  await sync.pull({ full: true });
+  await refreshCards();
+}
+
+function markUnlocked() {
+  local.set('tt.unlockDay', ymd(new Date()));
+  local.set('tt.activeAt', String(Date.now()));
+}
+
+// The PIN once a day, and again after 10 minutes away.
+function pinDue() {
+  if (!shop?.pinCheck) return false;
+  return local.get('tt.unlockDay') !== ymd(new Date()) || auth.needsPin(Number(local.get('tt.activeAt')) || null);
+}
+
+function showLock() {
+  if (!shop?.pinCheck || screen === 'p') return;
+  if (screen === 'measure') pauseForLeaving();
+  resumeTo = ['w', 'c', 's', 'p'].includes(screen) ? 'home' : screen;
+  entry.lock();
+}
+
+async function signOutHere() {
+  try { await auth.signOut(); } catch { /* the phone signs out anyway */ }
+  sync?.stop();
+  pages?.resetLists();
+  session_.set('tt.tab', null);
+  authAsked = false; authWait = false;
+  stopMeasuring();
+  resetSession();
+  await db.clearShop();
+  shop = null; shopInfo = null;
+  allCards = []; customers = [];
+  card = core.emptyCard();
+  local.set('tt.unlockDay', null);
+  mview?.box.idle(T().hint, 'first');
+  go('w', { back: true });
+}
+
+async function saveShop({ name, areaName, upiId }) {
+  const area = areaName ? (areaName.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'other') : null;
+  const body = {};
+  if (upiId !== undefined) body.upiId = upiId;
+  if (name) body.name = name;
+  if (area) Object.assign(body, { area, areaName });
+  const data = await api('/api/shop/me', { method: 'PUT', body: JSON.stringify(body) });
+  shopInfo = data.shop;
+  await db.setMeta('shopName', data.shop.name);
+  shop = await db.shop();
+  if (screen === 'shop') pages.shop();
+}
+
+// My shop asks the server again for the shop's own figures (rating, on time) when it opens.
+let shopAsked = 0;
+async function refreshShop() {
+  if (!shop || Date.now() - shopAsked < 4000) return;
+  shopAsked = Date.now();
+  try {
+    const data = await api('/api/shop/me');
+    if (!data?.shop || data.shop.id !== shop.shopId) return;
+    const was = JSON.stringify(shopInfo);
+    shopInfo = data.shop;
+    if (was !== JSON.stringify(shopInfo) && screen === 'shop') pages.shop();
+  } catch { /* offline: keep what we have */ }
+}
+
+function setReadBack(on) {
+  readBackOn = Boolean(on);
+  local.set('tt.readback', readBackOn ? 'on' : 'off');
+  if (!readBackOn) player?.cancel?.();
+}
+
+// A customer's name or number changed (Customer page): every card of theirs on this phone is
+// changed and backed up again.
+async function editCustomer(oldPhone, { name, phone }) {
+  const now = new Date().toISOString();
+  for (const rec of allCards.filter((r) => r.customer?.phone === oldPhone)) {
+    const cur = (await db.getCard(rec.id)) ?? rec;
+    await db.putCard({ ...cur, customer: { ...cur.customer, name, phone }, rev: (cur.rev ?? 0) + 1, updatedAt: now });
+  }
+  await refreshCards();
+  sync?.kick();
+}
+
+/* ---------- the cards on this phone ---------- */
+
+async function refreshCards() {
+  if (!db) return;
+  allCards = await db.allCards();
+  customers = core.customersFrom(allCards);
+  db.replaceCustomers(customers).catch(() => {});
+  if (currentRec) currentRec = allCards.find((c) => c.id === currentRec.id) ?? currentRec;
+}
+
+function syncWords(rec) {
+  const t = T().sync;
+  const state = core.backupState(rec);
+  if (state === 'backedUp') return t.backedUp;
+  if (rec.syncError && rec.syncErrorRev === rec.rev) return t.error(rec.syncError);
+  if (sync?.state.authLost) return t.auth;
+  if (sync?.state.offline) return t.offline;
+  return t.phone;
+}
+
+let orderBack = 'home';
+function openOrder(id) {
+  if (screen && !['order', 'wrap', 'measure'].includes(screen)) orderBack = screen;
+  else if (screen === 'wrap' || screen === 'measure') orderBack = 'home';
+  pages.order(id);
+  go('order');
+  // A payment the customer reported, or a rating, shows without waiting for the next pull.
+  freshen();
+}
+
+// Pull the shop's latest from the server now (signed in and online), waiting at most a few seconds.
+function freshen() {
+  if (!shop || !sync || sync.state.authLost) return Promise.resolve();
+  const pulled = sync.pull().then(refreshCards).catch(() => {});
+  return Promise.race([pulled, new Promise((r) => setTimeout(r, 3000))]);
+}
+
+function openCustomer(phone) {
+  pages.customer(phone);
+  go('customer');
+}
+
+// Ready and Delivered are taps: set the status, bump rev, back up, send the message.
+async function setStatus(id, status) {
+  const rec = allCards.find((c) => c.id === id);
+  if (!rec) return;
+  const next = core.setStatus(rec, status);
+  if (next === rec) return;
+  await db.putCard(next);
+  await refreshCards();
+  pages.order(id);
+  sync.kick();
+  if (/^\d{10}$/.test(next.customer?.phone ?? '')) await sync.send(next.id, status);
+  await refreshCards();
+  if (screen === 'order') pages.order(id);
+}
+
+// Mark ready / delivered from the Order screen (and Undo). collected: what the tailor took
+// at the counter on delivery. send: false for an Undo (no new message).
+async function changeStatus(id, status, { collected, send: sendMsg = true } = {}) {
+  const rec = allCards.find((c) => c.id === id);
+  if (!rec) return;
+  let next = core.setStatus(rec, status);
+  if (collected !== undefined && (rec.collected ?? null) !== collected) {
+    const now = new Date().toISOString();
+    next = { ...next, collected, rev: (next === rec ? rec.rev ?? 0 : next.rev - 1) + 1, updatedAt: now };
+  }
+  if (next === rec) return;
+  await db.putCard(next);
+  await refreshCards();
+  if (screen === 'order') pages.order(id);
+  sync.kick();
+  if (sendMsg && status !== 'taken' && /^\d{10}$/.test(next.customer?.phone ?? '')) await sync.send(next.id, status, { lang });
+  await refreshCards();
+  if (screen === 'order') pages.order(id);
+}
+
+async function sendReceipt(id, kind = 'receipt') {
+  await sync.send(id, kind, { lang });
+  await refreshCards();
+  if (screen === 'order') pages.order(id);
+}
+
+// Open a saved card again on the Measure screen; what is said next changes it.
+function editCard(id, index = null) {
+  const rec = allCards.find((c) => c.id === id);
+  if (!rec) return;
+  resetSession();
+  card = core.applyActions(core.toCardModel(rec), Number.isInteger(index) ? [{ type: 'item', index }] : []);
+  currentRec = rec;
+  savedSig = sigOf();
+  sentSig = (rec.messages || []).some((m) => m.kind === 'receipt') ? savedSig : null;
+  measureFrom = 'order';
+  wrapFrom = 'order';
+  openMeasure();
+}
+
+// The card being made is put away (after a send, a save from the wrap-up page, or sign out).
+function closeCard() {
+  resetSession();
+  card = core.emptyCard();
+}
+
+async function wrapSave() {
+  const rec = isFresh() ? currentRec : await save({ quiet: true });
+  if (!rec) return;
+  toast(T().savedNo(serialOf(rec)));
+  const id = rec.id;
+  closeCard();
+  openOrder(id);
+}
+
+
+/* ---------- the wrap-up page: price, date, cloth, note, send ---------- */
+
+// Opened after Done on Measure (from: 'measure') or from "Edit" on an order (from: 'order').
+// The page opens with its mic off (Send in view at once); the mic button opens the voice pill.
+function openWrap({ from = 'measure' } = {}) {
+  wrapFrom = from;
+  wrapMicOn = false;
+  if (listener?.on) listener.stop();
+  go('wrap');
+  dropBlank();
+  wview.open({ fresh: true });
+  if (!listener?.supported) wview.noSpeech('unsupported');
+}
+
+function wrapBack() {
+  if (wrapFrom === 'order') {
+    const id = currentRec?.id;
+    closeCard();
+    if (id) { pages.order(id); go('order', { back: true }); } else go('home', { back: true });
+    return;
+  }
+  mview.box.idle(userPaused ? T().paused : T().hint, userPaused ? 'off' : 'first');
+  go('measure', { back: true });
+  if (!userPaused) startMeasuring();
+  renderBox(); renderAct();
+}
+
+function setWrapMic(on) {
+  wrapMicOn = Boolean(on);
+  if (on) { unlockAudio(); if (listener?.supported && !listener.on) listener.start(); }
+  else if (listener?.on) listener.stop();
+  wview.micChanged();
+}
+
+// Open a saved order's bill on the wrap-up page (the "Edit" on the Order screen).
+function editBill(id) {
+  const rec = allCards.find((c) => c.id === id);
+  if (!rec) return;
+  resetSession();
+  card = core.applyActions(core.toCardModel(rec), []);
+  currentRec = rec;
+  savedSig = sigOf();
+  sentSig = (rec.messages || []).some((m) => m.kind === 'receipt') ? savedSig : null;
+  userPaused = true;
+  openWrap({ from: 'order' });
+}
+
+const recNow = () => (currentRec ? (allCards.find((c) => c.id === currentRec.id) ?? currentRec) : null);
+const firstOf = (c) => core.firstNameOf(c);
+
+/* cloth photos: shrunk on the phone, kept with the card, backed up by sync */
+function shrinkPhoto(file, max = 1280) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k));
+      c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Not a picture')); };
+    img.src = url;
+  });
+}
+
+function photosOf(rec) {
+  return (rec?.photos ?? []).map((p) => {
+    const src = p.data || photoCache.get(p.id) || '';
+    if (!src && rec.id) fetchPhoto(rec.id, p.id);
+    return { id: p.id, src };
+  });
+}
+
+const photoAsked = new Set();
+async function fetchPhoto(cardId, id) {
+  if (photoAsked.has(id)) return;
+  photoAsked.add(id);
+  try {
+    const data = await api(`/api/shop/cards/${encodeURIComponent(cardId)}/photos/${encodeURIComponent(id)}`);
+    if (!data?.image) return;
+    photoCache.set(id, data.image);
+    renderScreen();
+  } catch { photoAsked.delete(id); }
+}
+
+async function changePhotos(fn) {
+  let rec = currentRec ? await db.getCard(currentRec.id) : null;
+  if (!rec) rec = await save({ quiet: true, silentWarn: true });
+  if (!rec) return;
+  rec = await db.getCard(rec.id) ?? rec;
+  const now = new Date().toISOString();
+  const next = { ...rec, photos: fn(rec.photos ?? []), rev: (rec.rev ?? 0) + 1, updatedAt: now };
+  await db.putCard(next);
+  await refreshCards();
+  sync?.kick();
+  if (screen === 'wrap') wview.render();
+}
+
+async function addPhotos(files) {
+  const room = 3 - (recNow()?.photos?.length ?? 0);
+  const added = [];
+  for (const f of files.slice(0, Math.max(0, room))) {
+    try { added.push({ id: `ph_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, data: await shrinkPhoto(f), up: false }); } catch { /* not a picture */ }
+  }
+  if (added.length) await changePhotos((list) => [...list, ...added].slice(0, 3));
+}
+
+async function removePhoto(id) {
+  const rec = recNow();
+  const was = rec?.photos?.find((p) => p.id === id);
+  await changePhotos((list) => list.filter((p) => p.id !== id));
+  if (was?.up && rec) api(`/api/shop/cards/${encodeURIComponent(rec.id)}/photos/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+}
+
+/* the customer's card picture (approved R1), from the stored order */
+function cardPicture(rec) {
+  const t = T();
+  const l = lang;
+  const items = core.itemsOf(rec);
+  const m = core.customerMoney(rec, (rec.paid?.amount ?? 0) + (rec.collected ?? 0));
+  const shopName = shopInfo?.name || shop?.shopName || config.shopName;
+  return renderCard({
+    hi: hi(),
+    shop: shopName,
+    order: t.cardOrder(serialOf(rec)),
+    items: items.map((it) => ({ garment: it.garment, label: `${core.garmentName(it.garment, l)}${it.qty > 1 ? ` × ${it.qty}` : ''}`, amount: it.price != null ? money(it.price * it.qty) : '' })),
+    more: items.length > 3 ? t.cardMore(items.length - 3) : '',
+    balance: m.total == null ? null : {
+      label: m.paidInFull ? t.paidFull : t.balance,
+      amount: m.paidInFull ? '' : money(m.balance),
+      sub: m.paidInFull || rec.advance == null ? t.cardTotal(money(m.total)) : t.cardTotalAdv(money(m.total), money(rec.advance)),
+    },
+    ready: rec.promisedDate ? { label: t.cardReady, value: core.shortDay(rec.promisedDate, l) } : null,
+    photos: photosOf(rec).map((p) => p.src).filter(Boolean),
+    made: t.cardMade,
+  });
+}
+const blobToDataURL = (blob) => new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => resolve(null); r.readAsDataURL(blob); });
+
+// The receipt, with a tap on "Send on WhatsApp": save, draw the card, ask the shop's server for
+// the receipt (the link and the text; it records the send), then share the picture and the text
+// (Web Share with files), or open WhatsApp with the text (wa.me). Then "Sent to <name>.".
+async function wrapSend() {
+  const t = T();
+  if (!shop) return;
+  const rec0 = isFresh() ? currentRec : await save({ quiet: true, silentWarn: true });
+  if (!rec0) return;
+  const id = rec0.id;
+  await refreshCards();
+  const rec = allCards.find((c) => c.id === id) ?? rec0;
+  const name = firstOf(rec) || t.theCustomer;
+  let blob = null;
+  try { blob = await cardPicture(rec); } catch (err) { console.error(err); }
+  const img = blob ? URL.createObjectURL(blob) : null;
+  globalThis.__lastCard = blob;
+  sentSig = savedSig;
+  const image = blob && config.bot ? await blobToDataURL(blob) : null;
+  await sync.send(id, 'receipt', { image, lang });
+  await refreshCards();
+  const after = allCards.find((c) => c.id === id) ?? rec;
+  const msg = (after.messages || []).find((m) => m.kind === 'receipt');
+  let text = msg?.text || null;
+  let href = msg?.waLink || null;
+  if (!text) {
+    text = core.receiptMessage({ shopName: shopInfo?.name || shop?.shopName || config.shopName, card: after, lang });
+    href = core.waLink(after.customer?.phone, text);
+  }
+  globalThis.__lastSend = { text, href, state: msg?.state ?? 'local' };
+  let retry = null;
+  if (!(msg && (msg.state === 'sent' || msg.state === 'waiting_hi'))) {
+    const file = blob ? new File([blob], `order-${serialOf(after) || 'card'}.png`, { type: 'image/png' }) : null;
+    let shared = false;
+    if (file && navigator.canShare?.({ files: [file], text })) {
+      try { await navigator.share({ files: [file], text }); shared = true; } catch (err) {
+        if (err?.name === 'AbortError') return; // the tailor closed the share sheet: nothing was sent
+      }
+    }
+    if (!shared) {
+      const w = window.open(href, '_blank');
+      if (w) { try { w.opener = null; } catch { /* other window */ } } else retry = href;
+    }
+    globalThis.__lastSend.via = shared ? 'share' : retry ? 'blocked' : 'wa.me';
+    if (!retry) await markOpened(id, 'receipt');
+  }
+  closeCard();
+  wview.showSent({ img, name, retryHref: retry });
+}
+
+// The tailor opened WhatsApp with this message (a manual send): shown on the Order screen.
+async function markOpened(id, kind) {
+  const rec = await db.getCard(id);
+  if (!rec) return;
+  const at = new Date().toISOString();
+  const messages = (rec.messages ?? []).map((m) => (m.kind === kind ? { ...m, openedAt: at } : m));
+  await db.putCard({ ...rec, messages });
+  await refreshCards();
 }
 
 /* ---------- wiring ---------- */
 
-function command(name) {
-  busy = busy.then(() => run([{ type: 'command', name }]).catch((err) => toast(err.message, 'warn')));
-  return busy;
-}
-
 function wire() {
-  $('#say').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const input = $('#say-input');
-    const text = input.value;
-    input.value = '';
-    handleText(text);
+  $('#nav').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]');
+    if (!b) return;
+    if (b.dataset.tab === 'measure') unlockAudio();
+    goTab(b.dataset.tab);
   });
-  $('#say-x').addEventListener('click', () => { trayOpen = false; renderTray(); });
-  $('#kbd').addEventListener('click', () => {
-    trayOpen = !trayOpen;
-    renderTray();
-    if (trayOpen) $('#say-input').focus();
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.lang[data-act="lang"]')) { cycleLang(); return; }
+    const back = e.target.closest('[data-back]');
+    if (!back) return;
+    if (screen === 'order') go(orderBack || 'home', { back: true });
+    else if (screen === 'customer') go('customers', { back: true });
   });
-
-  // Editing a value in place.
-  const fe = $('#field-edit');
-  fe.addEventListener('submit', (e) => { e.preventDefault(); closeFieldEdit(true); });
-  $('#field-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeFieldEdit(false); } });
-  $('#field-input').addEventListener('blur', () => setTimeout(() => { if (editing && !fe.contains(document.activeElement)) closeFieldEdit(true); }, 0));
-  fe.querySelector('.field-ok').addEventListener('pointerdown', (e) => e.preventDefault());
-
-  // A note, written straight onto the stub.
-  $('#note-btn').addEventListener('click', openNoteEdit);
-  $('#note-edit').addEventListener('submit', (e) => { e.preventDefault(); closeNoteEdit(true); });
-  $('#note-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeNoteEdit(false); } });
-  $('#note-input').addEventListener('blur', () => closeNoteEdit(true));
-
-  for (const b of document.querySelectorAll('[data-cmd]')) {
-    if (b.hasAttribute('data-next')) continue;
-    b.addEventListener('click', () => command(b.dataset.cmd));
-  }
-  for (const b of document.querySelectorAll('[data-next]')) b.addEventListener('click', () => command(b.dataset.cmd));
-  $('#repeat-btn').addEventListener('click', () => { busy = busy.then(() => run([{ type: 'command', name: 'repeat' }])); });
-
-  const del = $('#delivery');
-  del.addEventListener('click', (e) => {
-    try { del.showPicker(); e.preventDefault(); } catch { /* the browser opens its own picker */ }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { pauseForLeaving(); local.set('tt.activeAt', String(Date.now())); }
+    else { reviveAudio(); refreshCards().then(renderScreen); }
   });
-  del.addEventListener('change', () => { if (del.value) apply([{ type: 'delivery', date: del.value }]); });
-
-  $('#lang-btn').addEventListener('click', (e) => setLang(e.currentTarget.dataset.lang));
-  for (const b of document.querySelectorAll('[data-unit]')) b.addEventListener('click', () => apply([{ type: 'unit', unit: b.dataset.unit }]));
-
-  $('#cust-phone').addEventListener('change', (e) => {
-    const d = digits(e.target.value);
-    if (d && d.length !== 10) { toast(T().msg.phoneDigits, 'warn'); return; }
-    apply([{ type: 'customer', phone: d }]);
-  });
-  $('#cust-name').addEventListener('change', (e) => apply([{ type: 'customer', name: e.target.value.trim() }]));
-  $('#cust-name').addEventListener('input', (e) => fitInput(e.target, parseFloat(getComputedStyle($('#cust-phone')).fontSize) || 19));
-
-  $('#mic').addEventListener('click', () => {
-    if (!listener?.supported) return;
-    if (canSpeak) { try { speechSynthesis.cancel(); } catch { /* ignore */ } }
-    listener.toggle();
-  });
-
-  for (const a of document.querySelectorAll('a[data-view]')) {
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      history.replaceState(null, '', `#${a.dataset.view}`);
-      showView(a.dataset.view);
-      document.getElementById(a.dataset.view)?.focus({ preventScroll: true });
-    });
-  }
-  $('#reg-search').addEventListener('input', renderRegister);
-
-  $('#example').addEventListener('click', () => handleText($('#example-text').textContent, { fromExample: true }));
-
-  // The fixed dock on a phone grows and shrinks; keep the page's end clear of it.
-  const ro = new ResizeObserver(() => {
-    document.documentElement.style.setProperty('--dock-h', `${Math.ceil($('#console').getBoundingClientRect().height)}px`);
-    if (!editing) flat?.layout();
-  });
-  ro.observe($('#console'));
-  ro.observe($('#drawing'));
+  addEventListener('pagehide', pauseForLeaving);
+  addEventListener('popstate', onPopState);
+  navigator.mediaDevices?.addEventListener?.('devicechange', onDeviceChange);
+  // While the app is in use the PIN is not due; the clock starts when it is left.
+  setInterval(() => { if (shop && document.visibilityState === 'visible' && screen !== 'p') local.set('tt.activeAt', String(Date.now())); }, 30000);
 }
 
 async function boot() {
   wire();
   let cfg = null;
   try {
-    const [parse, cardMod, garments, sessionMod, transcript, c] = await Promise.all([
+    const [parse, cardMod, garments, sessionMod, transcript, speakplan, echo, settleMod, order, wrapvoice, message, phonewords, c, opened] = await Promise.all([
       import('/core/parse.js'), import('/core/card.js'), import('/core/garments.js'),
       import('/core/session.js'), import('/core/transcript.js'),
+      import('/core/speakplan.js'), import('/core/echo.js'), import('/core/settle.js'), import('/core/order.js'),
+      import('/core/wrapvoice.js'), import('/core/message.js'), import('/core/phonewords.js'),
       api('/api/config').catch(() => null),
+      openStore(),
     ]);
     cfg = c;
+    db = opened;
     core = {
+      ...order,
+      ...message,
+      parseWrap: wrapvoice.parseWrap,
       bestTranscript: parse.bestTranscript,
       emptyCard: cardMod.emptyCard,
       applyActions: cardMod.applyActions,
@@ -1102,31 +1864,174 @@ async function boot() {
       receiptText: cardMod.receiptText,
       GARMENTS: garments.GARMENTS,
       FIELDS: garments.FIELDS,
+      fieldLabelFor: garments.fieldLabelFor,
       replay: sessionMod.replay,
       assemble: transcript.assemble,
       commandsToFire: transcript.commandsToFire,
       afterNewCard: transcript.afterNewCard,
+      endsUtterance: transcript.endsUtterance,
+      speakField: speakplan.speakField,
+      speakWarning: speakplan.speakWarning,
+      speakPhrase: speakplan.speakPhrase,
+      speakValue: speakplan.speakValue,
+      speakGarment: speakplan.speakGarment,
+      captionOf: speakplan.captionOf,
+      isEcho: echo.isEcho,
+      createSettle: settleMod.createSettle,
+      observe: settleMod.observe,
+      holdWait: settleMod.holdWait,
+      readPhoneWords: phonewords.readPhoneWords,
+      clipsToSay: speakplan.clipsToSay,
+      readBackOn: speakplan.readBackOn,
     };
   } catch (err) {
-    document.body.classList.add('core-missing');
-    $('#mic-status').textContent = 'Reload the page';
+    document.body.innerHTML = '<p style="padding:24px;font:16px/1.5 sans-serif">Reload the page to open tapetalk.</p>';
     console.error(err);
     return;
   }
-  if (cfg?.shopName) config = cfg;
+  if (cfg) config = cfg;
+  setTrace(Boolean(config.clientLog));
+  readBackOn = core.readBackOn(local.get('tt.readback'));
   card = core.emptyCard();
-  // The server streams speech when it has a key; otherwise the browser listens by itself.
   listener = createListener({
     onInterim: heardInterim,
     onFinal: heardFinal,
     onState: setMic,
-    onEngine: (name) => { $('#mic-dock').dataset.engine = name; },
+    onEngine: () => {},
     pick: (alts) => core.bestTranscript(alts, { garment: card.garment, filled: Object.keys(card.measurements || {}) }),
   }, { stream: cfg?.speech === 'elevenlabs' });
+  player = createPlayer({ lang: clipLang, onStart: onClipStart, onEnd: onClipEnd });
+  pocket = createPocket({ label: () => T().pocket, onExit: () => {} });
+  sync = createSync({
+    store: db,
+    core,
+    shopName: () => shop?.shopName || config.shopName,
+    lang: () => lang,
+    onChange: () => { refreshCards().then(() => { if (['home', 'orders', 'customers', 'customer', 'order', 'shop'].includes(screen)) renderScreen(); }); },
+    onAuthLost: () => authLost(),
+    onMessage: () => {},
+  });
+
+  const app = {
+    T, auth, go: (n, o) => go(n, o), canDictate, dictate, hasShop: () => Boolean(shop),
+    onShop: becomeShop,
+    afterCreate: () => go('home'),
+    afterSignIn: () => go('home'),
+    lockShop: () => (shop ? { shopName: shop.shopName, pinCheck: shop.pinCheck ?? auth.loadPinCheck(shop.shopId) } : null),
+    onUnlock: () => { markUnlocked(); go(resumeTo || 'home'); if (resumeTo === 'measure') { userPaused = true; renderBox(); renderAct(); } resumeTo = null; },
+  };
+  entry = createEntry(app);
+  pages = createPages({
+    T, core, isHi: hi, words: applyWords,
+    cards: () => allCards, customers: () => customers, shopName: () => shopInfo?.name || shop?.shopName || '',
+    shopInfo: () => shopInfo, garmentLabel, fieldLabel, fmt, rowsOf, syncWords,
+    pendingFor: async (id) => (db ? (await db.allPending()).filter((p) => p.cardId === id) : []),
+    openOrder, openCustomer, goTab, setStatus, sendReceipt, editCard,
+    measureFor: (c, garment = null, from = 'customer') => { unlockAudio(); startCard({ phone: c.phone, name: c.name }, { from, garment }); },
+    saveShop, signOut: signOutHere, cycleLang, refreshShop, editCustomer,
+    readBack: () => readBackOn, setReadBack,
+    card: () => card, apply,
+    editBill, changeStatus, markOpened, photosOf, lang: () => lang, freshen,
+    botOn: () => Boolean(config?.bot), // an automatic WhatsApp sender is connected
+  });
+  wview = createWrapView($('#scr-wrap'), {
+    T, core, garmentLabel,
+    card: () => card,
+    apply,
+    setQty: (i, qty) => {
+      const it = core.itemsOf(card)[i];
+      if (!it) return;
+      const back = core.activeIndex(card);
+      apply([{ type: 'item', index: i }, { type: 'garment', garment: it.garment, qty }, { type: 'item', index: back }]);
+    },
+    alsoPaid: () => { const r = recNow(); return (r?.paid?.amount ?? 0) + (r?.collected ?? 0); },
+    photos: () => photosOf(recNow()),
+    addPhotos: (files) => addPhotos(files),
+    removePhoto: (id) => removePhoto(id),
+    micOn: () => wrapMicOn && listener?.supported !== false,
+    canListen: () => Boolean(listener?.supported),
+    setMic: setWrapMic,
+    back: wrapBack,
+    send: () => (busy = busy.then(wrapSend).catch((err) => { console.error(err); toast(T().wrong); })),
+    sendLater: () => { busy = busy.then(wrapSave); },
+    next: () => { unlockAudio(); who.open(); },
+    home: () => go('home'),
+  });
+  mview = createMeasureView($('#scr-measure'), {
+    T, label: fieldLabel, fmt,
+    onGarment: (id) => { mview.closeEditor(); apply([{ type: 'garment', garment: id, add: true }]); },
+    onEdit: (field, value) => apply([{ type: 'set', field, value }]),
+    onAct,
+    onBack: () => { busy = busy.then(measureBack).catch((err) => { console.error(err); }); },
+    onEar: () => { earphones = !earphones; earSetByHand = true; local.set('tt.earphones', earphones ? 'on' : 'off'); if (earphones) { clearTimeout(resumeTimer); listener?.resume(); } renderMeasure([]); },
+    onNote: addUnusedAsNote,
+    onType: (text) => handleText(text),
+  });
+  // Tap the box to type a size instead of saying it.
+  $('#scr-measure .said').addEventListener('click', (e) => {
+    if (e.target.closest('button, input')) return;
+    mview.box.typing(T().typeSize, T().typeLabel);
+    $('#scr-measure .said input')?.focus();
+  });
+  who = setupWho();
+  renderNav();
+
+  shop = await db.shop();
+  // Which shop does the server's session belong to? (undefined: no connection.)
+  const serverShop = await auth.currentShop().catch(() => undefined);
+  if (serverShop && serverShop.id !== shop?.shopId) {
+    // Signed in on the server as another shop than the one on this phone (the /demo page made
+    // a shop here): take that shop, with the PIN lock the demo page saved. Without it the phone
+    // keeps its own shop and is asked to sign in again before anything is backed up.
+    const pinCheck = auth.loadPinCheck(serverShop.id);
+    if (pinCheck) await becomeShop({ shop: serverShop, pinCheck }).catch(() => {});
+  }
+  await refreshCards();
   setLang(lang);
-  document.fonts?.ready.then(() => flat?.layout(true));
-  if (location.hash === '#register') showView('register');
-  document.body.classList.add('ready');
+  const draft = shop ? await restoreDraft() : false;
+  // A reload comes back to the main tab it was on (Home, Orders, Customers, My shop).
+  const lastTab = restorable(session_.get('tt.tab')) || 'home';
+  guarded = history.state?.tt === 'back';
+  if (!shop) {
+    go('w');
+  } else if (pinDue()) {
+    resumeTo = draft ? 'measure' : lastTab;
+    entry.lock();
+  } else {
+    markUnlocked();
+    go(draft ? 'measure' : lastTab);
+    if (draft) { userPaused = true; renderBox(); renderAct(); }
+  }
+  // The opening animation, once per start of the app.
+  await playSplash($(`#scr-${screen}`));
+  if (shop && serverShop !== undefined) {
+    if (!serverShop || serverShop.id !== shop.shopId) { sync.state.authLost = true; authLost(); }
+    else {
+      shopInfo = serverShop;
+      if (serverShop.name && serverShop.name !== shop.shopName) db.setMeta('shopName', serverShop.name);
+    }
+  }
+  sync.start();
+  // What changed on the server while this phone was away (a customer's "I've paid") shows at once.
+  freshen();
+  auth.watchLock(showLock);
+
+  // For checks in a test browser: the same path the recogniser uses (interim, then final words).
+  globalThis.__tapetalk = {
+    hear: (text, final = true) => (final ? heardFinal(text) : heardInterim(text)),
+    get card() { return card; },
+    get cards() { return allCards; },
+    get screen() { return screen; },
+    get readBack() { return readBackOn; },
+    get queued() { return (globalThis.__said ?? []).length; },
+    pull: () => sync.pull().then(refreshCards).then(renderScreen),
+  };
+
+  // The shell for opening with no connection (public/sw.js: network first, never /api/).
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
 }
+let resumeTo = null;
 
 boot();

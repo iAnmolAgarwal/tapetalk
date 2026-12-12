@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>tapetalk demo</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 28rem; margin: 3rem auto; padding: 0 1.25rem; line-height: 1.5; }
+    button, .go { font: inherit; font-size: 1.15rem; padding: 0.8rem 1.4rem; border-radius: 0.6rem; border: 0;
+      background: #111; color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+    button[disabled] { opacity: 0.6; }
+    .pin { font-size: 2.2rem; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; margin: 0.2rem 0 1rem; }
+    .err { color: #b00020; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Try tapetalk</h1>
+  <p>Get your own demo shop with two sample customers. Nobody else can see it, and it is removed after 48 hours.</p>
+
+  <section id="start">
+    <button id="make" type="button">Try a demo shop</button>
+    <p id="error" class="err" role="alert" hidden></p>
+  </section>
+
+  <section id="done" hidden>
+    <h2 id="shop-name"></h2>
+    <p>You are signed in on this phone. To sign in on another phone, use this number and PIN. The PIN is shown only once, so note it now.</p>
+    <p>Sign-in number</p>
+    <p class="pin" id="phone"></p>
+    <p>PIN</p>
+    <p class="pin" id="pin"></p>
+    <a class="go" href="/">Open my shop</a>
+  </section>
+
+  <script type="module" src="/demo.js"></script>
+</body>
+</html>

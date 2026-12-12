@@ -29,7 +29,7 @@ async function load() {
     garments = g.GARMENTS; fields = g.FIELDS; receiptText = c.receiptText;
   } catch { /* labels fall back to field names */ }
 
-  let order; let shop = 'Tape Talk Tailors';
+  let order; let shop = 'tapetalk';
   try {
     const [res, cfg] = await Promise.all([fetch(`/api/orders/${id}`), fetch('/api/config').catch(() => null)]);
     if (res.status === 404) return showState(`Card No. ${id} not found`, 'It may be on another shop’s phone.');
