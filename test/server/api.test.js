@@ -9,7 +9,8 @@ let app, base, dir;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'tapetalk-'));
-  app = createApp({ port: 0, dataDir: dir, shopName: 'Test Shop', elevenLabsKey: '' });
+  // The Round 2 open routes answer only with the legacy switch on.
+  app = createApp({ port: 0, dataDir: dir, shopName: 'Test Shop', elevenLabsKey: '', legacyOpenRoutes: true });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${app.server.address().port}`;
 });
@@ -32,7 +33,7 @@ const validOrder = () => ({
 test('health and config', async () => {
   assert.deepEqual(await (await fetch(base + '/api/health')).json(), { ok: true });
   assert.deepEqual(await (await fetch(base + '/api/config')).json(),
-    { shopName: 'Test Shop', speech: 'browser', optionalKeys: { ELEVENLABS_API_KEY: false } });
+    { shopName: 'Test Shop', speech: 'browser', bot: false, manualLinks: 'full', optionalKeys: { ELEVENLABS_API_KEY: false }, codeProvider: 'none', clientLog: false });
 });
 
 test('seeded sample customer has a shirt and a pant', async () => {

@@ -6,21 +6,27 @@ export const MAX_AUDIO = 2 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 15_000;
 const DEFAULT_BASE_URL = 'https://api.elevenlabs.io';
 const DEFAULT_MODEL = 'scribe_v3';
-const DEFAULT_DAILY_LIMIT = 2000;
+const DEFAULT_DAILY_LIMIT = 20000;
 
 const AUDIO_TYPES = new Map([
   ['audio/webm', 'webm'], ['audio/mp4', 'mp4'], ['audio/ogg', 'ogg'], ['audio/wav', 'wav'],
 ]);
 
+// Most-said first, because the key term list is capped and more garments push the tail off:
+// "half", "inch" and the tens are in almost every size; the small numbers come later.
 const ENGLISH_NUMBERS = [
-  'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
-  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty', 'thirty',
-  'forty', 'fifty', 'half', 'inch',
+  'half', 'inch', 'twenty', 'thirty', 'forty', 'fifty', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen',
+  'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'one', 'two', 'three', 'four', 'five', 'six',
+  'seven', 'eight', 'nine', 'zero',
 ];
 
 // The API takes at most 50 characters and 5 words per key term and none of these characters.
 const BAD_CHARS = /[<>{}[\]\\]/;
 const usable = (term) => term.length <= 50 && term.split(/\s+/).length <= 5 && !BAD_CHARS.test(term);
+
+// Hindi words said in almost every order, put right after the names so the cap never cuts
+// them: the fractions (saadhe 17 is 17.5), the commonest other names of fields, and money.
+const HINDI_FIRST = ['साढ़े', 'सवा', 'पौने', 'डेढ़', 'ढाई', 'आधा', 'इंच', 'तीरा', 'आस्तीन', 'सीना', 'बांह', 'एडवांस', 'जमा'];
 
 /** Keywords that start a statement, besides the field and garment names. */
 const KEYWORDS = { en: ['customer', 'delivery', 'note', 'whatsapp'], hi: ['customer', 'delivery', 'note', 'whatsapp', 'ग्राहक', 'डिलीवरी', 'नोट'] };
@@ -43,6 +49,7 @@ export function keyterms(lang) {
   for (const x of [...Object.values(FIELDS), ...Object.values(GARMENTS)]) {
     add(lang === 'hi' ? [x.label.en.toLowerCase(), x.label.hi] : [x.label.en.toLowerCase()]);
   }
+  if (lang === 'hi') add(HINDI_FIRST);
   for (const list of Object.values(COMMAND_WORDS)) {
     add(lang === 'hi' ? [...list.filter(latin).slice(0, 1), ...list.filter(devanagari).slice(0, 1)] : list.filter(latin).slice(0, 3));
   }

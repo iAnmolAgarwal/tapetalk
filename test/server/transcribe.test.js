@@ -55,10 +55,10 @@ test('no key: 503 and the browser engine', async () => {
 test('config reflects the key', async () => {
   const on = await start({ elevenLabsKey: 'k' });
   assert.deepEqual(await (await fetch(on + '/api/config')).json(),
-    { shopName: 'Test Shop', speech: 'elevenlabs', optionalKeys: { ELEVENLABS_API_KEY: true } });
+    { shopName: 'Test Shop', speech: 'elevenlabs', bot: false, manualLinks: 'full', optionalKeys: { ELEVENLABS_API_KEY: true }, codeProvider: 'none', clientLog: false });
   const off = await start({});
   assert.deepEqual(await (await fetch(off + '/api/config')).json(),
-    { shopName: 'Test Shop', speech: 'browser', optionalKeys: { ELEVENLABS_API_KEY: false } });
+    { shopName: 'Test Shop', speech: 'browser', bot: false, manualLinks: 'full', optionalKeys: { ELEVENLABS_API_KEY: false }, codeProvider: 'none', clientLog: false });
 });
 
 test('loadConfig reads the key, base url and daily limit', () => {
@@ -66,7 +66,7 @@ test('loadConfig reads the key, base url and daily limit', () => {
   assert.equal(c.elevenLabsKey, 'k');
   assert.equal(c.elevenLabsBaseUrl, 'http://x');
   assert.equal(c.transcribeDailyLimit, 5);
-  assert.equal(loadConfig({}).transcribeDailyLimit, 2000);
+  assert.equal(loadConfig({}).transcribeDailyLimit, 20000);
 });
 
 test('oversized audio: 413, even though the JSON cap is smaller', async () => {
@@ -152,4 +152,13 @@ test('daily cap: after the limit the route answers 503 with the browser engine',
   const res = await send(base, Buffer.from('abc'), { headers: { 'X-Forwarded-For': '3.3.3.3' } });
   assert.equal(res.status, 503);
   assert.equal((await res.json()).engine, 'browser');
+});
+
+test('Hindi key terms keep the fractions, common names and money words inside the cap', async () => {
+  const { realtimeKeyterms } = await import('../../src/server/transcribe.js');
+  for (const list of [keyterms('hi'), realtimeKeyterms('hi')]) {
+    assert.ok(list.length <= 100);
+    for (const w of ['साढ़े', 'सवा', 'पौने', 'तीरा', 'आस्तीन', 'एडवांस', 'जमा', 'छाती', 'कंधा', 'कमर']) assert.ok(list.includes(w), w);
+  }
+  assert.ok(!keyterms('en').includes('साढ़े'));
 });

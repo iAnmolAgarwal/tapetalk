@@ -1,18 +1,30 @@
 export const GARMENTS = ['shirt', 'kurta', 'pant', 'blouse', 'salwar', 'kameez'];
 
+// extra: more JSON fields for the error answer, e.g. { triesLeft: 3 }. index.js adds
+// them next to `error`, so the screen can say how many tries are left.
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, extra = null) {
     super(message);
     this.status = status;
+    this.extra = extra;
   }
 }
 
 const bad = (message) => new HttpError(400, message);
 
-// Accepts "98765 43210", "+91 98765-43210" and similar; stores 10 digits.
+/** A real YYYY-MM-DD day: "2026-02-31" and "2026-13-01" are not. */
+export function isCalendarDate(v) {
+  const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
+
+// Accepts "98765 43210", "098765 43210", "+91 98765-43210" and similar; stores 10 digits.
 export function normalizePhone(value) {
   let digits = String(value ?? '').replace(/\D/g, '');
   if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1); // 098765 43210
   return /^\d{10}$/.test(digits) ? digits : null;
 }
 
@@ -41,8 +53,7 @@ export function parseOrder(body) {
   }
 
   const deliveryDate = body.deliveryDate ?? null;
-  if (deliveryDate !== null && !(typeof deliveryDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)
-      && !Number.isNaN(Date.parse(deliveryDate)))) {
+  if (deliveryDate !== null && !isCalendarDate(deliveryDate)) {
     throw bad('deliveryDate must be YYYY-MM-DD or null');
   }
 

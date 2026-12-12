@@ -26,10 +26,10 @@ test('root serves html with no-cache', async () => {
   assert.match(res.headers.get('cache-control'), /no-cache/);
 });
 
-test('card page route serves an html page', async () => {
-  const res = await fetch(base + '/card/1');
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-type'), /text\/html/);
+test('the old card page and its files are not served in a default run', async () => {
+  for (const p of ['/card/1', '/card.html', '/card-page.js', '/legacy.css', '/demo', '/demo.js']) {
+    assert.equal((await fetch(base + p)).status, 404, p);
+  }
 });
 
 test('path traversal is refused', async () => {
