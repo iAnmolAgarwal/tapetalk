@@ -135,10 +135,21 @@ describe('applyActions', () => {
   test('switching garment keeps the shared fields only', () => {
     const c = speak(['shirt', 'chest 40 waist 34 neck 15', 'kurta']);
     assert.deepEqual(c.measurements, { chest: 40, waist: 34, neck: 15 });
-    const p = speak(['shirt', 'chest 40 waist 34 neck 15', 'pant']);
-    assert.deepEqual(p.measurements, { waist: 34 });
     const b = speak(['shirt', 'chest 36', 'blouse']);
     assert.deepEqual(b.measurements, { bust: 36 });
+    // A blank card switches outright.
+    const p = speak(['shirt', 'pant', 'waist 34']);
+    assert.deepEqual(p.measurements, { waist: 34 });
+    assert.equal(p.items, undefined);
+  });
+
+  test('a garment of the other family is a second item of the visit (shirt, then pant)', () => {
+    const p = speak(['shirt', 'chest 40 waist 34 neck 15', 'pant']);
+    assert.equal(p.garment, 'pant');
+    assert.deepEqual(p.measurements, {});
+    assert.deepEqual(p.items.map((i) => [i.garment, i.measurements]), [
+      ['shirt', { chest: 40, waist: 34, neck: 15 }], ['pant', {}],
+    ]);
   });
 
   test('cm: switching unit converts what is already on the card', () => {
@@ -192,8 +203,8 @@ describe('warnings and missingFields', () => {
 
   test('missing fields in card order', () => {
     const c = speak(DEMO);
-    assert.deepEqual(missingFields(c), []);
-    assert.deepEqual(missingFields(speak(['shirt', 'chest 40'])), ['waist', 'shoulder', 'sleeve', 'length', 'neck']);
+    assert.deepEqual(missingFields(c), ['cuff']);
+    assert.deepEqual(missingFields(speak(['shirt', 'chest 40'])), ['waist', 'shoulder', 'sleeve', 'length', 'neck', 'cuff']);
     assert.deepEqual(missingFields(speak(['kurta'])), ['chest', 'waist', 'shoulder', 'sleeve', 'length', 'neck']);
     assert.deepEqual(missingFields(emptyCard()), []);
     assert.deepEqual(missingFields(speak(['pant'])), ['waist', 'hip', 'length', 'thigh', 'knee', 'bottom', 'inseam', 'rise']);
@@ -209,9 +220,9 @@ describe('optional rows', () => {
     assert.deepEqual(missingFields(card()), []);
   });
 
-  test('are read and printed after the standard rows', () => {
-    assert.match(readBack(card(), 'en'), /neck fifteen, hip thirty-eight, cuff ten, all in inches\.$/);
-    assert.match(receiptText(card()), /Neck: 15\nHip: 38\nCuff: 10\n/);
+  test('are read and printed after the standard rows (the cuff is a standard shirt row)', () => {
+    assert.match(readBack(card(), 'en'), /neck fifteen, cuff ten, hip thirty-eight, all in inches\.$/);
+    assert.match(receiptText(card()), /Neck: 15\nCuff: 10\nHip: 38\n/);
   });
 
   test('survive a switch to a garment that lists them', () => {
@@ -225,13 +236,13 @@ describe('readBack', () => {
     assert.equal(readBack(speak(DEMO), 'en'),
       'Ramesh, phone 9 8 7 6 5, 4 3 2 1 0. Shirt. Chest forty, waist thirty-four, shoulder seventeen and a half, '
       + 'sleeve twenty-four, length twenty-nine, neck fifteen, all in inches. Delivery Friday, 4 December. '
-      + 'Note: double pocket.');
+      + 'Note: double pocket. Still empty: cuff.');
   });
 
   test('Hindi sentence in Devanagari', () => {
     assert.equal(readBack(speak(DEMO), 'hi'),
       'Ramesh, फ़ोन 9 8 7 6 5, 4 3 2 1 0। शर्ट। छाती चालीस, कमर चौंतीस, कंधा साढ़े सत्रह, बाजू चौबीस, '
-      + 'लंबाई उनतीस, गला पंद्रह, सब इंच में। डिलीवरी शुक्रवार, 4 दिसंबर। नोट: double pocket।');
+      + 'लंबाई उनतीस, गला पंद्रह, सब इंच में। डिलीवरी शुक्रवार, 4 दिसंबर। नोट: double pocket। अभी बाकी: कफ़।');
   });
 
   test('sava and paune in Hindi, quarters in English', () => {
@@ -247,7 +258,17 @@ describe('readBack', () => {
 
   test('centimetres are announced', () => {
     assert.equal(readBack(speak(['shirt', 'chest 102 cm']), 'en'),
-      'Shirt. Chest 102, all in centimetres. Still empty: waist, shoulder, sleeve, length, neck.');
+      'Shirt. Chest 102, all in centimetres. Still empty: waist, shoulder, sleeve, length, neck, cuff.');
+  });
+});
+
+describe('notes action', () => {
+  test('replaces every note; the same list changes nothing', () => {
+    const c = applyActions(emptyCard(), [{ type: 'note', text: 'one' }, { type: 'note', text: 'two' }]);
+    assert.deepEqual(c.notes, ['one', 'two']);
+    const d = applyActions(c, [{ type: 'notes', list: ['Slim fit', ' ', 'double cuff '] }]);
+    assert.deepEqual(d.notes, ['Slim fit', 'double cuff']);
+    assert.deepEqual(applyActions(d, [{ type: 'notes', list: [] }]).notes, []);
   });
 });
 
@@ -282,6 +303,30 @@ describe('receiptText', () => {
 
   test('skips parts that are empty and uses a default shop name', () => {
     const text = receiptText(speak(['pant', 'waist 32']));
-    assert.equal(text, '*Tape Talk Tailors*\nMeasurement card\n\nGarment: Pant\n\nMeasurements (inches):\nWaist: 32\n\nThank you!');
+    assert.equal(text, '*tapetalk*\nMeasurement card\n\nGarment: Pant\n\nMeasurements (inches):\nWaist: 32\n\nThank you!');
+  });
+});
+
+describe('garments with no template (churidar, petticoat, lehenga, coat)', () => {
+  const items = [
+    { garment: 'lehenga', unit: 'in', qty: 1, measurements: { waist: 30, length: 40 } },
+    { garment: 'coat', unit: 'in', qty: 2, measurements: { chest: 40 }, price: 900 },
+    { garment: 'petticoat', unit: 'in', qty: 1, measurements: {} },
+    { garment: 'churidar', unit: 'in', qty: 1, measurements: {} },
+  ];
+  const card = { customer: { name: 'Asha', phone: '' }, garment: 'lehenga', unit: 'in', measurements: { waist: 30, length: 40 }, notes: [], items };
+  test('read-back names them in English and Hindi and does not throw', () => {
+    const en = readBack(card, 'en');
+    for (const w of ['Lehenga', 'Coat x 2', 'Petticoat', 'Churidar']) assert.ok(en.includes(w), w);
+    const hi = readBack(card, 'hi');
+    for (const w of ['लहंगा', 'कोट', 'पेटीकोट', 'चूड़ीदार']) assert.ok(hi.includes(w), w);
+  });
+  test('the receipt text names them and does not throw', () => {
+    const r = receiptText(card);
+    for (const w of ['*Lehenga*', '*Coat x 2*', '*Petticoat*', '*Churidar*', 'Coat x 2: ₹1,800']) assert.ok(r.includes(w), w);
+    assert.ok(!/lehenga|petticoat/.test(r));
+    const one = receiptText({ customer: {}, garment: 'lehenga', unit: 'in', measurements: { waist: 30 }, notes: [] });
+    assert.ok(one.includes('Garment: Lehenga'));
+    assert.match(readBack({ customer: {}, garment: 'coat', unit: 'in', measurements: { chest: 40 }, notes: [] }, 'hi'), /^कोट।/);
   });
 });

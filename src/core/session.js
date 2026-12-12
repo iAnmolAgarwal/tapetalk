@@ -19,7 +19,7 @@ import { parseTokens } from './parse.js';
 import { emptyCard, applyActions } from './card.js';
 
 /** Commands the screen acts on. The rest (repeat, undo, clear) are already applied to the card by replay(). */
-export const SCREEN_COMMANDS = Object.freeze(['save', 'send', 'readback', 'new']);
+export const SCREEN_COMMANDS = Object.freeze(['save', 'send', 'readback', 'new', 'balance', 'done']);
 
 const UNDO = Object.freeze({ type: 'command', name: 'undo' });
 const HISTORY_LIMIT = 50;
@@ -34,7 +34,24 @@ function valuesOf(card) {
   if (card.deliveryDate) out.set('deliveryDate', card.deliveryDate);
   for (const [f, v] of Object.entries(card.measurements)) out.set(`measurements.${f}`, v);
   card.notes.forEach((n, i) => out.set(`notes.${i}`, n));
+  // A visit of several garments (or with a price or quantity) also lists every item, so a
+  // value keeps its words while another tab is active: 'items.0.chest', 'items.1.price'.
+  (card.items ?? []).forEach((it, i) => {
+    out.set(`items.${i}.garment`, it.garment);
+    if (it.qty !== 1) out.set(`items.${i}.qty`, it.qty);
+    if (it.price != null) out.set(`items.${i}.price`, it.price);
+    for (const [f, v] of Object.entries(it.measurements ?? {})) out.set(`items.${i}.${f}`, v);
+  });
+  if (card.advance != null) out.set('advance', card.advance);
   return out;
+}
+
+const NOT_FIELDS = new Set(['garment', 'qty', 'price']);
+
+/** The measurement field a value path names, or null: 'measurements.chest' and 'items.1.chest' are chest. */
+function fieldOfPath(path) {
+  const m = /^(?:measurements|items\.\d+)\.(\w+)$/.exec(path);
+  return m && !NOT_FIELDS.has(m[1]) ? m[1] : null;
 }
 
 /**
@@ -55,7 +72,7 @@ function nextSpans(spans, before, after, actions, range) {
       delete out[path];
       continue;
     }
-    const field = path.startsWith('measurements.') ? path.slice('measurements.'.length) : null;
+    const field = fieldOfPath(path);
     const relative = field && was.has(path) && !setFields.has(field) && (adjusted.has(field) || unitChange);
     out[path] = relative && out[path] ? [...out[path], range] : [range];
   }
@@ -115,13 +132,24 @@ export function replay(transcript, { now = new Date(), previous = null, base = n
   // The reader needs to know what is already on the card for the bare-number rule.
   const filled = new Set(Object.keys(start.measurements));
   let garment = start.garment;
+  const filledBy = {};
+  for (const it of start.items ?? []) filledBy[it.garment] = Object.keys(it.measurements ?? {});
   for (const tap of taps) {
     for (const a of tap.actions) {
       if (a?.type === 'set') filled.add(a.field);
       if (a?.type === 'garment') garment ??= a.garment;
     }
   }
-  const parsed = parseTokens(tokenizeWithOffsets(text), { now, garment, filled: [...filled], previous });
+  const tokens = tokenizeWithOffsets(text);
+  // A tap on another garment tab splits the reading: the words after it are read for the
+  // garment then showing, with that garment's filled rows (not the one spoken about before).
+  const cuts = [...new Set(taps.filter((tp) => tp.actions.some((a) => a?.type === 'garment' || a?.type === 'item')).map((tp) => tp.at))];
+  const chunks = [{ from: 0, tokens: tokens.filter((tk) => !cuts.length || tk.start < cuts[0]) }];
+  cuts.forEach((at, n) => {
+    const to = cuts[n + 1] ?? Infinity;
+    chunks.push({ from: at, tokens: tokens.filter((tk) => tk.start >= at && tk.start < to) });
+  });
+  const tappedSet = (from) => taps.filter((tp) => tp.at >= from).flatMap((tp) => tp.actions).filter((a) => a?.type === 'set').map((a) => a.field);
 
   let card = start;
   let spans = {};
@@ -164,26 +192,41 @@ export function replay(transcript, { now = new Date(), previous = null, base = n
       t += 1;
     }
   };
-  for (const st of parsed.statements) {
-    tapsUpTo(st.start);
-    const before = card;
-    const range = { start: st.start, end: st.end };
-    apply(st.actions, range);
-    for (const a of st.actions) {
-      if (a.type !== 'command') continue;
-      commands.push({ name: a.name, ...range, screen: SCREEN_COMMANDS.includes(a.name), card: a.name === 'new' ? before : card });
-      if (a.name === 'new') cardStart = st.end;
+  const statements = [];
+  const unread = [];
+  chunks.forEach((chunk, n) => {
+    let ctx = { now, garment, filled: [...filled], previous, filledBy };
+    if (n > 0) {
+      tapsUpTo(chunk.from);
+      const by = {};
+      for (const it of card.items ?? []) by[it.garment] = Object.keys(it.measurements ?? {});
+      ctx = { now, garment: card.garment, filled: [...new Set([...Object.keys(card.measurements), ...tappedSet(chunk.from)])], previous, filledBy: by };
     }
-  }
+    if (!chunk.tokens.length) return;
+    const parsed = parseTokens(chunk.tokens, ctx);
+    statements.push(...parsed.statements);
+    unread.push(...parsed.unread);
+    for (const st of parsed.statements) {
+      tapsUpTo(st.start);
+      const before = card;
+      const range = { start: st.start, end: st.end };
+      apply(st.actions, range);
+      for (const a of st.actions) {
+        if (a.type !== 'command') continue;
+        commands.push({ name: a.name, ...range, screen: SCREEN_COMMANDS.includes(a.name), card: a.name === 'new' ? before : card });
+        if (a.name === 'new') cardStart = st.end;
+      }
+    }
+  });
   tapsUpTo(Infinity);
 
   return {
     text,
     card,
     commands,
-    leftover: parsed.unread,
+    leftover: unread,
     spans,
-    statements: parsed.statements,
+    statements,
     cardStart,
   };
 }

@@ -25,10 +25,14 @@ export const FIELDS = Object.freeze({
   shoulder: field('shoulder', 'Shoulder', 'कंधा', [10, 24], [
     'shoulder', 'shoulders', 'sholder', 'kandha', 'kanda', 'kandhaa', 'kandhe',
     'कंधा', 'कंधे', 'कन्धा', 'शोल्डर',
+    // Trade word (sourced): teera, the shoulder line.
+    'teera', 'teeraa', 'tira', 'तीरा',
   ]),
   sleeve: field('sleeve', 'Sleeve', 'बाजू', [4, 36], [
     'sleeve', 'sleeves', 'baju', 'baaju', 'bazu', 'baazu', 'bajoo', 'aasteen', 'asteen', 'aastin', 'astin',
     'बाजू', 'बाज़ू', 'आस्तीन', 'स्लीव', 'स्लीव्स',
+    // Trade word (sourced): baanh, the arm and sleeve.
+    'baanh', 'banh', 'baanh ki lambai', 'बांह', 'बाँह',
   ]),
   length: field('length', 'Length', 'लंबाई', [8, 60], [
     'length', 'lenth', 'lambai', 'lambaai', 'lambaee', 'lambayi', 'लंबाई', 'लम्बाई', 'लेंथ', 'लैंथ',
@@ -39,7 +43,12 @@ export const FIELDS = Object.freeze({
   bicep: field('bicep', 'Bicep', 'डोला', [7, 24], [
     'bicep', 'biceps', 'baisep', 'dola', 'बाइसेप', 'बाइसेप्स', 'डोला',
   ]),
-  cuff: field('cuff', 'Cuff', 'कफ़', [5, 16], ['cuff', 'cuffs', 'kaf', 'कफ', 'कफ़']),
+  cuff: field('cuff', 'Cuff', 'कफ़', [5, 16], [
+    'cuff', 'cuffs', 'kaf', 'कफ', 'कफ़',
+    // Trade words (sourced): the sleeve's mohri is its opening.
+    'sleeve mohri', 'sleeve mori', 'baju mohri', 'baanh mohri', 'aasteen mohri', 'asteen mohri',
+    'बाजू मोहरी', 'बांह मोहरी', 'आस्तीन मोहरी', 'स्लीव मोहरी',
+  ]),
   thigh: field('thigh', 'Thigh', 'जांघ', [12, 40], [
     'thigh', 'thighs', 'jaangh', 'jangh', 'jaang', 'जांघ', 'जाँघ', 'थाई',
   ]),
@@ -56,6 +65,8 @@ export const FIELDS = Object.freeze({
   rise: field('rise', 'Rise', 'राइज़', [6, 18], ['rise', 'front rise', 'राइज़', 'राइज']),
   armhole: field('armhole', 'Armhole', 'मुड्ढा', [10, 28], [
     'armhole', 'armholes', 'arm hole', 'armhol', 'muddha', 'mudda', 'mudha', 'मुड्ढा', 'मुढ्ढा', 'आर्महोल',
+    // Trade word (sourced): baghal, the armpit.
+    'baghal', 'bagal', 'बगल',
   ]),
   bust: field('bust', 'Bust', 'छाती', [24, 56], ['bust', 'बस्ट']),
   underbust: field('underbust', 'Under bust', 'छाती के नीचे', [20, 50], [
@@ -91,8 +102,8 @@ function garment(id, en, hi, synonyms, fields, extras) {
  */
 export const GARMENTS = Object.freeze({
   shirt: garment('shirt', 'Shirt', 'शर्ट', ['shirt', 'shirts', 'shart', 'शर्ट', 'शर्ट्स'],
-    ['chest', 'waist', 'shoulder', 'sleeve', 'length', 'neck'],
-    ['hip', 'cuff', 'bicep', 'armhole']),
+    ['chest', 'waist', 'shoulder', 'sleeve', 'length', 'neck', 'cuff'],
+    ['hip', 'bicep', 'armhole']),
   kurta: garment('kurta', 'Kurta', 'कुर्ता', ['kurta', 'kurtaa', 'kurtha', 'kurti', 'kurtee', 'कुर्ता', 'कुरता', 'कुर्ती'],
     ['chest', 'waist', 'shoulder', 'sleeve', 'length', 'neck'],
     ['hip', 'armhole', 'cuff', 'bicep']),
@@ -108,7 +119,62 @@ export const GARMENTS = Object.freeze({
   kameez: garment('kameez', 'Kameez', 'कमीज़', ['kameez', 'kamiz', 'kamij', 'kamees', 'qameez', 'कमीज', 'कमीज़', 'कमीस'],
     ['chest', 'waist', 'hip', 'shoulder', 'sleeve', 'length', 'armhole', 'frontNeckDepth', 'backNeckDepth'],
     ['neck', 'bicep', 'cuff']),
+  sherwani: garment('sherwani', 'Sherwani', 'शेरवानी', ['sherwani', 'sherwaani', 'sherwanee', 'sherwanis', 'शेरवानी', 'शेरवानि'],
+    ['chest', 'waist', 'hip', 'shoulder', 'sleeve', 'length', 'neck'],
+    ['armhole', 'bicep', 'cuff']),
+  waistcoat: garment('waistcoat', 'Waistcoat', 'वेस्टकोट', [
+    'waistcoat', 'waistcoats', 'waist coat', 'vest coat', 'nehru jacket', 'modi jacket', 'jacket', 'bandi', 'koti',
+    'वेस्टकोट', 'वेस्ट कोट', 'नेहरू जैकेट', 'जैकेट', 'बंडी', 'कोटी',
+  ],
+    ['chest', 'waist', 'hip', 'shoulder', 'length', 'neck'],
+    ['armhole']),
 });
+
+/**
+ * Garments a saved card may name (the server accepts them) that have no template here: no
+ * rows, no spoken name. Only their names, so a card, its read-back and its receipt show them.
+ */
+export const OTHER_GARMENTS = Object.freeze({
+  churidar: Object.freeze({ label: Object.freeze({ en: 'Churidar', hi: 'चूड़ीदार' }) }),
+  petticoat: Object.freeze({ label: Object.freeze({ en: 'Petticoat', hi: 'पेटीकोट' }) }),
+  lehenga: Object.freeze({ label: Object.freeze({ en: 'Lehenga', hi: 'लहंगा' }) }),
+  coat: Object.freeze({ label: Object.freeze({ en: 'Coat', hi: 'कोट' }) }),
+});
+
+/** A garment's name, { en, hi }, for any garment a card may name; the id itself when unknown. */
+export function garmentLabel(id) {
+  return GARMENTS[id]?.label ?? OTHER_GARMENTS[id]?.label ?? { en: String(id ?? ''), hi: String(id ?? '') };
+}
+
+/**
+ * Sourced trade words for measurements the card has no row for. Said with a
+ * number they are kept as a note ("ghera 60"), never dropped and never
+ * mistaken for another field. Each: the note's word, then the spoken forms.
+ */
+export const TRADE_NOTES = Object.freeze({
+  ghera: Object.freeze(['gher', 'ghera', 'gheraa', 'घेर', 'घेरा']),
+  chaak: Object.freeze(['chaak', 'chak', 'chaak ki lambai', 'चाक']),
+});
+
+/** Which garments are worn on top and which below. A visit usually has one of each. */
+export const GARMENT_FAMILY = Object.freeze({
+  shirt: 'top', kurta: 'top', blouse: 'top', kameez: 'top', sherwani: 'top', pant: 'bottom', salwar: 'bottom',
+  // A waistcoat is worn over a top: its own item, never a replacement for the shirt or kurta.
+  waistcoat: 'over',
+});
+
+/**
+ * Names a garment's own drawing gives a field (the shirt's neck row is its collar).
+ * Falls back to the field's own label.
+ */
+export const FIELD_NAMES = Object.freeze({
+  shirt: Object.freeze({ neck: Object.freeze({ en: 'Collar', hi: 'कॉलर' }) }),
+});
+
+/** A field's label on a garment's card: { en, hi }. */
+export function fieldLabelFor(garmentId, fieldId) {
+  return FIELD_NAMES[garmentId]?.[fieldId] ?? FIELDS[fieldId]?.label ?? { en: fieldId, hi: fieldId };
+}
 
 /**
  * Standard rows then optional rows of a garment, in display order.

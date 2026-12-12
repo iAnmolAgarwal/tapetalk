@@ -158,7 +158,7 @@ describe('commands in a replayed transcript', () => {
   });
 
   test('SCREEN_COMMANDS are the ones the screen acts on', () => {
-    assert.deepEqual([...SCREEN_COMMANDS], ['save', 'send', 'readback', 'new']);
+    assert.deepEqual([...SCREEN_COMMANDS], ['save', 'send', 'readback', 'new', 'balance', 'done']);
     const r = run('same as last time undo clear', { previous: PANT_LAST });
     assert.deepEqual(r.commands.map((c) => [c.name, c.screen]), [['repeat', false], ['undo', false], ['clear', false]]);
   });
@@ -410,5 +410,67 @@ describe('speed', () => {
     for (let n = 0; n < 200; n += 1) run(text);
     const ms = performance.now() - t0;
     assert.ok(ms < 1000, `200 replays took ${ms.toFixed(0)} ms`);
+  });
+});
+
+test('"done" and "ho gaya" are a screen command that leaves the card as it was', () => {
+  for (const said of ['chest 40 done', 'chest 40 ho gaya', 'छाती 40 हो गया']) {
+    const r = replay(said, { base: applyActions(emptyCard(), [{ type: 'garment', garment: 'shirt' }]) });
+    assert.equal(r.card.measurements.chest, 40, said);
+    assert.deepEqual(r.commands.map((c) => [c.name, c.screen]), [['done', true]], said);
+    assert.deepEqual(r.leftover, [], said);
+  }
+});
+
+test('a command said again after a pause acts again; said twice in one breath it acts once', () => {
+  const twice = replay('chest 40\ndone\ndone');
+  assert.deepEqual(twice.commands.map((c) => c.name), ['done', 'done']);
+  const due = dueCommands(twice.commands, { committed: twice.text.length });
+  assert.equal(due.fire.length, 2);
+  assert.deepEqual(replay('chest 40 done done').commands.map((c) => c.name), ['done']);
+  const undone = replay('chest 40\nwaist 32\nundo\nundo');
+  assert.deepEqual(undone.card.measurements, {});
+  assert.deepEqual(replay('chest 40 waist 32 undo undo').card.measurements, { chest: 40 });
+});
+
+test('a lone word "one" in talk is not a size; one after a field word or in a run of numbers is', () => {
+  const shirt = { base: applyActions(emptyCard(), [{ type: 'garment', garment: 'shirt' }]) };
+  assert.deepEqual(replay('chest 40 the blue one', shirt).card.measurements, { chest: 40 });
+  assert.deepEqual(replay('chest 40\nthis one is fine', shirt).card.measurements, { chest: 40 });
+  assert.deepEqual(replay('chest forty one', shirt).card.measurements, { chest: 41 });
+  assert.deepEqual(replay('cuff nine and one half', shirt).card.measurements, { cuff: 9.5 });
+  assert.equal(replay('chest 40 waist one', shirt).card.measurements.waist, 1);
+  assert.deepEqual(Object.values(replay('chest 40 32 one', shirt).card.measurements), [40, 32, 1]);
+});
+
+describe('replay: a garment tab tapped mid-speech', () => {
+  const base = applyActions(emptyCard(), [{ type: 'garment', garment: 'shirt' }]);
+  const first = 'chest 40 waist 34';
+  const tab = (garment) => [{ at: first.length, actions: [{ type: 'garment', garment, add: true }] }];
+
+  test('speech after tapping Blouse fills the blouse ("chest" is its bust)', () => {
+    const r = replay([first, 'chest 36'], { base, edits: tab('blouse') });
+    assert.equal(r.card.garment, 'blouse');
+    assert.deepEqual(r.card.measurements, { bust: 36 });
+    const shirt = r.card.items.find((it) => it.garment === 'shirt');
+    assert.deepEqual(shirt.measurements, { chest: 40, waist: 34 });
+  });
+
+  test('a bare number after tapping Pant fills the pant, not the shirt\'s next row', () => {
+    const r = replay([first, '38'], { base, edits: tab('pant') });
+    assert.equal(r.card.garment, 'pant');
+    assert.deepEqual(r.card.measurements, { waist: 38 });
+    assert.equal(r.card.items.find((it) => it.garment === 'shirt').measurements.shoulder, undefined);
+  });
+
+  test('a tab tapped before any speech: the words are for that garment', () => {
+    const r = replay('chest 36 waist 30', { base, edits: [{ at: 0, actions: [{ type: 'garment', garment: 'blouse', add: true }] }] });
+    assert.equal(r.card.garment, 'blouse');
+    assert.equal(r.card.measurements.bust, 36);
+  });
+
+  test('without a garment tap, reading is unchanged', () => {
+    const r = replay([first, '17'], { base, edits: [{ at: first.length, actions: [{ type: 'set', field: 'neck', value: 15 }] }] });
+    assert.deepEqual(r.card.measurements, { chest: 40, waist: 34, neck: 15, shoulder: 17 });
   });
 });

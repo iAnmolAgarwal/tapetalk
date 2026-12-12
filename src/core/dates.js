@@ -113,7 +113,9 @@ export function dayOfMonth(day, now = new Date()) {
   if (!Number.isInteger(day) || day < 1 || day > 31) return null;
   const today = startOfDay(now);
   for (let i = 0; i < 13; i += 1) {
-    const d = makeDate(today.getFullYear(), today.getMonth() + i, day);
+    // Month 12 is next January: carry the year, so December still finds next month's days.
+    const m = today.getMonth() + i;
+    const d = makeDate(today.getFullYear() + Math.floor(m / 12), m % 12, day);
     if (d && d >= today) return toISODate(d);
   }
   return null;

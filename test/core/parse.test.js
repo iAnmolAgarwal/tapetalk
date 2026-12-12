@@ -147,7 +147,8 @@ describe('numbers without a field fill the next empty field in card order', () =
   });
 
   test('optional rows are never filled by a bare number', () => {
-    assert.deepEqual(parse('40 34 17.5 24 29 15 12', { garment: 'shirt' }), { actions: SHIRT_SIX, leftover: ['12'] });
+    // The shirt's seventh standard row is the cuff; nothing after it takes a bare number.
+    assert.deepEqual(parse('40 34 17.5 24 29 15 9 12', { garment: 'shirt' }), { actions: [...SHIRT_SIX, set('cuff', 9)], leftover: ['12'] });
     assert.deepEqual(actions('hip 38 41', { garment: 'shirt' }), [set('hip', 38), set('chest', 41)]);
   });
 
@@ -167,8 +168,8 @@ describe('numbers without a field fill the next empty field in card order', () =
   });
 
   test('wraps around to an earlier empty field', () => {
-    assert.deepEqual(actions('neck 15 40 34', { garment: 'shirt' }),
-      [set('neck', 15), set('chest', 40), set('waist', 34)]);
+    assert.deepEqual(actions('cuff 9 40 34', { garment: 'shirt' }),
+      [set('cuff', 9), set('chest', 40), set('waist', 34)]);
   });
 
   test('garment named in the same sentence', () => {

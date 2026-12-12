@@ -47,6 +47,17 @@ export function afterNewCard({ segments, edits = [], firedUpTo = 0 }, end) {
 }
 
 /**
+ * Whether a command ending at `end` is the last word of its stretch of speech
+ * (nothing but punctuation follows it before the next pause). "send" is only
+ * acted on then, so "send it tomorrow" or "send ... chest 40" never sends.
+ */
+export function endsUtterance(text, end) {
+  const rest = String(text ?? '').slice(end);
+  const nl = rest.indexOf('\n');
+  return /^[\s.,;:!?।]*$/.test(nl < 0 ? rest : rest.slice(0, nl));
+}
+
+/**
  * The last few words of the committed text, for a reconnecting stream's
  * `previous_text` (the service asks for under 50 characters). Cut at a word.
  */

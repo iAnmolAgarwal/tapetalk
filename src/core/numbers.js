@@ -77,6 +77,8 @@ export function makeToken(word) {
  */
 export function tokenize(text) {
   let s = normalizeScript(text).replace(/[½¼¾]/g, (c) => ` ${FRACTION_CHARS[c]} `);
+  // Grouping commas in an amount, Indian or Western: "1,300", "1,00,000", "12,500".
+  s = s.replace(/(?<![\d,])\d{1,3}(?:,\d{2})*,\d{3}(?![\d,])/g, (m) => m.replace(/,/g, ''));
   s = s.replace(/(\d)\.(?=\d)/g, '$1\u0001').replace(/(\d)\/(?=\d)/g, '$1\u0002');
   // Recognisers sometimes put a space around the point: "40. 5", "40 .5".
   s = s.replace(/(\d)[ \t]*\.[ \t]*(\d)(?!\d)/g, '$1\u0001$2');
@@ -404,6 +406,8 @@ function readSuffix(toks, i) {
   const tok = toks[k];
   if (!tok) return null;
   if (HALF.has(tok.key)) return { add: 0.5, next: k + 1 };
+  // "nine and one half"
+  if (hasAnd && (wordValue(tok) === 1 || tok.norm === '1') && toks[k + 1] && HALF.has(toks[k + 1].key)) return { add: 0.5, next: k + 2 };
   if (QUARTER.has(tok.key)) return { add: 0.25, next: k + 1 };
   const frac = tok.norm.match(/^(\d+)\/(\d+)$/);
   if (frac && Number(frac[1]) < Number(frac[2])) {
@@ -440,12 +444,28 @@ export function parseNumber(tokens, start = 0) {
 
 const NUMBER_WINDOW = 16;
 
+/**
+ * Whether the number read at tokens[i] (ending at `next`) is the single word "one"
+ * ("ek", "एक"). In talk that word is mostly not a number: "the blue one", "this one
+ * is fine". Readers take it as a number only where one is expected.
+ */
+export function isLoneOne(tokens, i, next) {
+  const tok = asToken(tokens?.[i]);
+  return Boolean(tok) && next === i + 1 && !/\d/.test(tok.norm) && wordValue(tok) === 1;
+}
+
 function readNumber(toks) {
   const start = 0;
   const tok = toks[start];
   if (!tok) return null;
 
   if (PREFIX.has(tok.key)) {
+    // "saadhe teen sau" is 3.5 hundred = 350 (not 300 and a half); "sava do sau" 225, "paune do sau" 175.
+    const lead = toks[start + 1];
+    const one = lead && (/^\d$/.test(lead.norm) ? Number(lead.norm) : wordValue(lead));
+    if (one >= 1 && one <= 9 && toks[start + 2] && HUNDRED.has(toks[start + 2].key)) {
+      return { value: round((one + PREFIX.get(tok.key)) * 100), next: start + 3 };
+    }
     const whole = readWhole(toks, start + 1);
     if (!whole || whole.value < 1) return null;
     return { value: round(whole.value + PREFIX.get(tok.key)), next: whole.next };
@@ -479,6 +499,49 @@ export function digitValue(token) {
   if (PHONE_ZERO.has(tok.key)) return 0;
   const v = wordValue(tok);
   return v != null && v <= 9 ? v : null;
+}
+
+/** Words that multiply the number before them in an amount of money. */
+const SCALES = new Map([
+  ...['hundred', 'hundreds', 'sau', 'सौ'].map((w) => [makeToken(w).key, 100]),
+  ...['thousand', 'thousands', 'hazaar', 'hazar', 'hajar', 'hajaar', 'हज़ार', 'हजार'].map((w) => [makeToken(w).key, 1000]),
+  ...['lakh', 'lakhs', 'lac', 'lacs', 'laakh', 'लाख'].map((w) => [makeToken(w).key, 100000]),
+]);
+
+/**
+ * Read an amount of money: "700", "1300", "saat sau", "ek hazaar teen sau",
+ * "one thousand three hundred", "dedh hazaar", "barah sau", "1 lakh".
+ * Each part must be smaller than the scale before it, so "price 700 40"
+ * stops after 700.
+ * @param {Array<Token|string>} tokens
+ * @param {number} [start=0]
+ * @returns {{ value: number, next: number } | null}
+ */
+export function parseAmount(tokens, start = 0) {
+  const toks = tokens;
+  let k = start;
+  let total = 0;
+  let lastScale = Infinity;
+  let any = false;
+  for (;;) {
+    const num = parseNumber(toks, k);
+    if (!num) break;
+    const scale = toks[num.next] ? SCALES.get(asToken(toks[num.next]).key) : undefined;
+    if (scale && scale < lastScale && num.value * scale < lastScale) {
+      total += num.value * scale;
+      lastScale = scale;
+      k = num.next + 1;
+      any = true;
+      continue;
+    }
+    if (num.value < lastScale) {
+      total += num.value;
+      k = num.next;
+      any = true;
+    }
+    break;
+  }
+  return any ? { value: round(total), next: k } : null;
 }
 
 /**

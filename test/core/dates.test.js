@@ -4,6 +4,8 @@ import {
   parseDate, parseDateText, toISODate, fromISODate, dayOfMonth, formatDateWords,
 } from '../../src/core/dates.js';
 import { tokenize } from '../../src/core/numbers.js';
+import { parseWrap } from '../../src/core/wrapvoice.js';
+import { replay } from '../../src/core/session.js';
 
 // Friday 27 November 2026, mid-afternoon local time.
 const NOW = new Date(2026, 10, 27, 15, 30);
@@ -96,4 +98,33 @@ test('formatDateWords writes the date out', () => {
   assert.equal(formatDateWords('2026-12-04', 'hi'), 'शुक्रवार, 4 दिसंबर 2026');
   assert.equal(formatDateWords('2026-12-04', 'en', { year: false }), 'Friday, 4 December');
   assert.equal(formatDateWords('', 'en'), '');
+});
+
+test('December: a day already passed this month means that day in January next year', () => {
+  const DEC12 = new Date(2026, 11, 12, 11, 0);
+  assert.equal(dayOfMonth(5, DEC12), '2027-01-05');
+  assert.equal(dayOfMonth(25, DEC12), '2026-12-25');
+  assert.equal(dayOfMonth(12, DEC12), '2026-12-12');
+  assert.equal(d('delivery 5 tareekh', DEC12), '2027-01-05');
+  const wrapDate = (t) => parseWrap(t, { garments: ['shirt'], qty: [1], now: DEC12 }).find((a) => a.type === 'delivery')?.date;
+  assert.equal(wrapDate('ready by the 5th'), '2027-01-05');
+  assert.equal(wrapDate('shirt 600 delivery 5 tareekh'), '2027-01-05');
+  assert.equal(wrapDate('delivery 25th'), '2026-12-25');
+  assert.equal(replay('shirt chest 40 delivery 5 tareekh', { now: DEC12 }).card.deliveryDate, '2027-01-05');
+  assert.equal(replay('shirt chest 40 ready by the 5th', { now: DEC12 }).card.deliveryDate, '2027-01-05');
+  assert.equal(d('25 tareekh', DEC12), '2026-12-25');
+});
+
+test('year edges: 31 December and 1 January', () => {
+  const DEC31 = new Date(2026, 11, 31, 20, 0);
+  assert.equal(dayOfMonth(31, DEC31), '2026-12-31');
+  assert.equal(dayOfMonth(1, DEC31), '2027-01-01');
+  assert.equal(dayOfMonth(30, DEC31), '2027-01-30');
+  assert.equal(dayOfMonth(29, DEC31), '2027-01-29');
+  // 31 is skipped by February: the next 31st after 31 Jan is 31 March.
+  const JAN1 = new Date(2027, 0, 1, 9, 0);
+  assert.equal(dayOfMonth(1, JAN1), '2027-01-01');
+  assert.equal(dayOfMonth(31, JAN1), '2027-01-31');
+  assert.equal(dayOfMonth(30, new Date(2027, 0, 31)), '2027-03-30');
+  assert.equal(dayOfMonth(31, new Date(2026, 10, 30)), '2026-12-31');
 });

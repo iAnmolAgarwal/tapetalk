@@ -215,3 +215,16 @@ describe('readRecognition', () => {
     assert.deepEqual(readRecognition(results, 0).finals, ['chess forty']);
   });
 });
+
+describe('endsUtterance: "send" only as the last word', async () => {
+  const { endsUtterance } = await import('../../src/core/transcript.js');
+  test('a whole utterance or its last word', () => {
+    assert.equal(endsUtterance('send', 4), true);
+    assert.equal(endsUtterance('chest 40 send.', 13), true);
+    assert.equal(endsUtterance('chest 40 send\nwaist 34', 13), true);
+  });
+  test('not when more words follow before the pause', () => {
+    assert.equal(endsUtterance('send chest 40', 4), false);
+    assert.equal(endsUtterance('send it tomorrow\nok', 4), false);
+  });
+});

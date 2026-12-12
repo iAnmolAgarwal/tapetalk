@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FIELDS, GARMENTS, resolveField, fieldRange, cardRows } from '../../src/core/garments.js';
+import { FIELDS, GARMENTS, GARMENT_FAMILY, resolveField, fieldRange, cardRows, fieldLabelFor } from '../../src/core/garments.js';
 
 const FIELD_IDS = [
   'chest', 'waist', 'hip', 'shoulder', 'sleeve', 'length', 'neck', 'bicep', 'cuff', 'thigh', 'knee',
@@ -17,7 +17,7 @@ test('all contract fields exist with labels, synonyms and a range', () => {
 });
 
 test('all contract garments exist and use known fields', () => {
-  assert.deepEqual(Object.keys(GARMENTS).sort(), ['blouse', 'kameez', 'kurta', 'pant', 'salwar', 'shirt']);
+  assert.deepEqual(Object.keys(GARMENTS).sort(), ['blouse', 'kameez', 'kurta', 'pant', 'salwar', 'sherwani', 'shirt', 'waistcoat']);
   for (const g of Object.values(GARMENTS)) {
     assert.equal(g.id, Object.keys(GARMENTS).find((k) => GARMENTS[k] === g));
     assert.ok(g.label.en && g.label.hi && g.synonyms.length, g.id);
@@ -31,11 +31,11 @@ test('every field is used by at least one garment', () => {
   for (const id of FIELD_IDS) assert.ok(used.has(id), id);
 });
 
-test('shirt and kurta standard rows follow the demo order', () => {
+test('shirt and kurta standard rows follow the demo order; the shirt adds its cuff', () => {
   const six = ['chest', 'waist', 'shoulder', 'sleeve', 'length', 'neck'];
-  assert.deepEqual(GARMENTS.shirt.fields, six);
+  assert.deepEqual(GARMENTS.shirt.fields, [...six, 'cuff']);
   assert.deepEqual(GARMENTS.kurta.fields, six);
-  assert.deepEqual(cardRows('shirt'), [...six, 'hip', 'cuff', 'bicep', 'armhole']);
+  assert.deepEqual(cardRows('shirt'), [...six, 'cuff', 'hip', 'bicep', 'armhole']);
   assert.deepEqual(cardRows('saree'), []);
 });
 
@@ -55,4 +55,17 @@ test('fieldRange converts to centimetres', () => {
   assert.deepEqual(fieldRange('chest', 'in'), [20, 60]);
   assert.deepEqual(fieldRange('chest', 'cm'), [50.8, 152.4]);
   assert.equal(fieldRange('elbow'), null);
+});
+
+test('the shirt calls its neck row the collar; other garments keep the field name', () => {
+  assert.deepEqual(fieldLabelFor('shirt', 'neck'), { en: 'Collar', hi: 'कॉलर' });
+  assert.deepEqual(fieldLabelFor('kurta', 'neck'), FIELDS.neck.label);
+  assert.deepEqual(fieldLabelFor('shirt', 'nothing'), { en: 'nothing', hi: 'nothing' });
+});
+
+test('sherwani and waistcoat: rows, and a waistcoat is its own item next to a shirt', () => {
+  assert.deepEqual(GARMENTS.sherwani.fields, ['chest', 'waist', 'hip', 'shoulder', 'sleeve', 'length', 'neck']);
+  assert.deepEqual(GARMENTS.waistcoat.fields, ['chest', 'waist', 'hip', 'shoulder', 'length', 'neck']);
+  assert.notEqual(GARMENT_FAMILY.waistcoat, GARMENT_FAMILY.shirt);
+  assert.equal(GARMENT_FAMILY.sherwani, GARMENT_FAMILY.kurta);
 });

@@ -6,8 +6,8 @@
  * understand is returned in `leftover` instead of breaking the rest.
  */
 
-import { FIELDS, GARMENTS, resolveField } from './garments.js';
-import { tokenize, makeToken, parseNumber, digitValue } from './numbers.js';
+import { FIELDS, GARMENTS, GARMENT_FAMILY, TRADE_NOTES, resolveField } from './garments.js';
+import { tokenize, makeToken, parseNumber, parseAmount, digitValue, formatValue, isLoneOne } from './numbers.js';
 import { MISHEARING_LOOKUP, NOT_AFTER_NUMBER, NUMBER_CONFUSIONS } from './mishear.js';
 import { parseDate, dayOfMonth } from './dates.js';
 
@@ -15,8 +15,13 @@ import { parseDate, dayOfMonth } from './dates.js';
 // Lexicon
 // ---------------------------------------------------------------------------
 
+// Commands that act again when said again after a pause (see Reader.emit).
+const REPEATABLE = new Set(['done', 'undo', 'readback', 'balance']);
+
 const COMMANDS = {
   save: ['save', 'save it', 'save card', 'saved', 'सेव'],
+  // This garment's sizes are all in (the Measure screen's Done button).
+  done: ['done', "that's it", 'thats it', 'ho gaya', 'ho gya', 'hogaya', 'हो गया', 'होगया', 'हो गए', 'डन'],
   send: [
     'send', 'send it', 'bhejo', 'bhej do', 'bhejiye', 'whatsapp', 'whats app', 'whatsapp bhejo', 'whatsapp karo',
     'send on whatsapp', 'whatsapp par bhejo', 'whatsapp pe bhejo', 'भेजो', 'भेज दो', 'सेंड', 'व्हाट्सएप', 'व्हाट्सऐप',
@@ -42,6 +47,11 @@ const COMMANDS = {
     'padh kar sunao', 'sunao', 'suna do', 'पढ़ के सुनाओ', 'पढ़कर सुनाओ', 'पढ़ कर सुनाओ', 'सुनाओ', 'सुना दो', 'रीड बैक',
   ],
   clear: ['clear', 'clear all', 'saaf karo', 'mita do', 'sab hatao', 'reset', 'क्लियर', 'साफ करो', 'मिटा दो', 'सब हटाओ'],
+  // The balance is never spoken in; it is worked out and read back on asking.
+  balance: [
+    'kitna baaki', 'kitna baki', 'kitne baaki', 'baaki kitna', 'baki kitna', 'kitna bacha', 'balance', 'balance kitna',
+    'how much balance', 'what is the balance', 'कितना बाकी', 'कितने बाकी', 'बाकी कितना', 'कितना बचा', 'बैलेंस',
+  ],
 };
 
 /** Spoken command phrases by command name, for biasing a recogniser towards them. */
@@ -58,6 +68,15 @@ const WORDS = {
     'date', 'डिलीवरी', 'डिलिवरी',
   ],
   note: ['note', 'notes', 'note karo', 'likho', 'likh lo', 'remark', 'नोट', 'लिखो'],
+  // Money. A number is money only right after (or right before) one of these words.
+  price: [
+    'price', 'prise', 'rate', 'daam', 'silai', 'silaai', 'silayi', 'stitching', 'stitching charge', 'silai charge',
+    'charge', 'charges', 'keemat', 'kimat', 'दाम', 'सिलाई', 'प्राइस', 'रेट', 'कीमत', 'चार्ज',
+  ],
+  advance: ['advance', 'advanced', 'adwance', 'advans', 'jama', 'jamaa', 'peshgi', 'जमा', 'एडवांस', 'एडवान्स', 'पेशगी'],
+  rupee: ['rupees', 'rupee', 'rupaye', 'rupaiye', 'rupay', 'rupiya', 'rupiye', 'rs', 'inr', 'रुपये', 'रुपए', 'रुपया', 'रूपये'],
+  // "Ravi ending 3210": the last four digits of the customer's phone.
+  ending: ['ending', 'ending with', 'ends with', 'last digits', 'last four', 'last four digits', 'aakhri', 'akhri', 'आखिरी', 'एंडिंग'],
   correction: [
     'nahi', 'nahin', 'nai', 'no', 'not', 'galat', 'sorry', 'change', 'correction', 'actually', 'i mean',
     'matlab', 'नहीं', 'नही', 'गलत', 'सॉरी', 'मतलब', 'चेंज',
@@ -76,6 +95,9 @@ const WORDS = {
     'पर', 'तक', 'वाला', 'वाली', 'वाले', 'नाप', 'माप', 'साइज', 'करो', 'कर', 'कर दो', 'कर लो', 'कीजिए', 'दीजिए',
   ],
 };
+
+/** Words that take back what was just said ("chest 40 nahi 41"), for the wrap-up reader too. */
+export const CORRECTION_WORDS = Object.freeze(WORDS.correction);
 
 const UNITS = {
   in: ['inch', 'inches', 'inchi', 'ench', 'inchs', 'इंच'],
@@ -110,6 +132,7 @@ function buildLexicon() {
   for (const [unit, list] of Object.entries(UNITS)) list.forEach((s) => add(s, { kind: 'unit', unit }));
   for (const [sign, list] of Object.entries(ADJUST)) list.forEach((s) => add(s, { kind: 'adjust', sign: Number(sign) }));
   for (const [kind, list] of Object.entries(WORDS)) list.forEach((s) => add(s, { kind }));
+  for (const [word, list] of Object.entries(TRADE_NOTES)) list.forEach((s) => add(s, { kind: 'trade', word }));
   for (const list of byFirst.values()) list.sort((a, b) => b.keys.length - a.keys.length);
   return byFirst;
 }
@@ -301,6 +324,19 @@ function readPhone(toks, i, inContext) {
   return best;
 }
 
+/** Four digits after "ending": "3210", "three two one zero", "32 10". */
+function readEnding(toks, i) {
+  let k = skipFillers(toks, i);
+  let digits = '';
+  while (k < toks.length && digits.length < 4) {
+    const piece = phonePiece(toks, k, true);
+    if (!piece || (digits + piece.digits).length > 4) break;
+    digits += piece.digits;
+    k = piece.next;
+  }
+  return digits.length === 4 ? { ending: digits, next: k } : null;
+}
+
 function isNameWord(toks, i) {
   const tok = toks[i];
   if (!tok || !/^([a-z]{2,}|[ऀ-ॿ]{2,})$/.test(tok.norm) || REPEATS.has(tok.key)) return false;
@@ -335,11 +371,14 @@ function startsDigitRun(toks, i) {
 // ---------------------------------------------------------------------------
 
 class Reader {
-  constructor(input, { now, garment, filled, previous }) {
+  constructor(input, { now, garment, filled, previous, filledBy }) {
     this.toks = repairMishearings(Array.isArray(input) ? input : tokenize(input));
     this.now = now;
     this.garment = GARMENTS[garment] ? garment : null;
     this.filled = new Set(filled ?? []);
+    // Fields already filled on each garment of this visit, so a bare number after
+    // "pant" goes to the pant's next empty row, not the shirt's.
+    this.filledBy = new Map(Object.entries(filledBy ?? {}).map(([g, list]) => [g, new Set(list)]));
     this.previous = previous && typeof previous === 'object' ? previous : null;
     this.lastField = null;
     this.phoneContext = false;
@@ -354,9 +393,17 @@ class Reader {
 
   emit(action) {
     const prev = this.actions[this.actions.length - 1];
-    if (action.type === 'command' && prev?.type === 'command' && prev.name === action.name) return;
+    // "done done" in one breath is one command. Said again after a pause, a command
+    // that is safe to repeat ("done", "undo", "read back") acts again; one-shot screen
+    // moves (save, send, new) still count once.
+    if (action.type === 'command' && prev?.type === 'command' && prev.name === action.name
+      && (!REPEATABLE.has(action.name) || this.segAt(this.ranges[this.ranges.length - 1][0]) === this.segAt(this.stepStart))) return;
     this.actions.push(action);
     this.ranges.push([this.stepStart, this.stepStart + 1]);
+  }
+
+  segAt(k) {
+    return this.toks[k]?.seg ?? 0;
   }
 
   left(k) {
@@ -420,15 +467,75 @@ class Reader {
     }
     const m = matchPhrase(toks, i);
     if (m) return this.onPhrase(m, i);
+    const counted = this.countedGarment(i);
+    if (counted) return counted;
+    const money = this.amountThenWord(i);
+    if (money) return money;
     if (startsDigitRun(toks, i)) {
       const phone = readPhone(toks, i, this.phoneContext);
       if (phone) return this.onPhone(phone);
     }
     if (parseNumber(toks, i)) return this.onBareNumber(i);
+    const ending = this.nameThenEnding(i);
+    if (ending) return ending;
     const named = this.nameThenPhone(i);
     if (named) return named;
     this.left(i);
     return i + 1;
+  }
+
+  /** "do shirt", "2 pants", "teen kurta": how many pieces of that garment. */
+  countedGarment(i) {
+    const num = parseNumber(this.toks, i);
+    if (!num || !Number.isInteger(num.value) || num.value < 1 || num.value > 20) return null;
+    const m = matchPhrase(this.toks, num.next);
+    if (m?.entry.kind !== 'garment') return null;
+    this.selectGarment(m.entry.id, num.value);
+    return m.next;
+  }
+
+  /** "500 advance", "700 rupees silai": an amount said before its money word. */
+  amountThenWord(i) {
+    const amt = parseAmount(this.toks, i);
+    if (!amt) return null;
+    const k = skipKinds(this.toks, amt.next, ['rupee']);
+    const m = matchPhrase(this.toks, k);
+    if (m?.entry.kind !== 'advance' && m?.entry.kind !== 'price') return null;
+    this.emit({ type: m.entry.kind, amount: amt.value });
+    return m.next;
+  }
+
+  /** A garment word: select that item of the visit or add it (card.js decides which). */
+  selectGarment(garment, qty) {
+    const action = { type: 'garment', garment };
+    if (qty) action.qty = qty;
+    this.emit(action);
+    if (this.garment && this.garment !== garment) {
+      this.filledBy.set(this.garment, this.filled);
+      // Another garment of the same family replaces this one, keeping what fits;
+      // a garment of the other family is its own item with its own rows.
+      if (GARMENT_FAMILY[garment] !== GARMENT_FAMILY[this.garment] || this.filledBy.has(garment)) {
+        this.filled = new Set(this.filledBy.get(garment) ?? []);
+      }
+    }
+    this.garment = garment;
+    this.lastField = null;
+  }
+
+  /** "Ravi ending 3210": a name and the last four digits of the phone. */
+  nameThenEnding(i) {
+    const { toks } = this;
+    const words = [];
+    let k = i;
+    while (words.length < 4 && isNameWord(toks, k)) {
+      words.push(nameCase(toks[k].raw));
+      k += 1;
+    }
+    if (!words.length || kindAt(toks, k) !== 'ending') return null;
+    const end = readEnding(toks, matchPhrase(toks, k).next);
+    if (!end) return null;
+    this.emit({ type: 'customer', name: words.join(' '), ending: end.ending });
+    return end.next;
   }
 
   /**
@@ -470,10 +577,13 @@ class Reader {
       case 'correction': return this.onCorrection(next);
       case 'field': return this.onField(entry.id, i, next);
       case 'garment':
-        this.emit({ type: 'garment', garment: entry.id });
-        this.garment = entry.id;
-        this.lastField = null;
+        this.selectGarment(entry.id);
         return next;
+      case 'price':
+      case 'advance':
+        return this.onMoney(entry.kind, i, next);
+      case 'rupee': return next;
+      case 'trade': return this.onTrade(entry.word, i, next);
       case 'command': return this.onCommand(entry.name, next);
       case 'customer': return this.onCustomer(next);
       case 'name': return this.onName(i, next);
@@ -526,8 +636,12 @@ class Reader {
     }
     const field = this.nextEmptyField();
     // A lone "a half" or "paav" is the tail of a value that was not joined to
-    // its number, never a measurement of its own.
-    if (!field || m.value < 1) {
+    // its number, never a measurement of its own. A lone word "one" ("the blue
+    // one", "this one is fine") is talk unless it follows another number
+    // straight away, as in a run of sizes.
+    const prevEnd = this.ranges.length ? this.ranges[this.ranges.length - 1][1] : -1;
+    const inRun = this.actions[this.actions.length - 1]?.type === 'set' && prevEnd === i && this.segAt(i - 1) === this.segAt(i);
+    if (!field || m.value < 1 || (isLoneOne(this.toks, i, m.next) && !inRun)) {
       this.skip(i, m.next);
       return m.next;
     }
@@ -545,11 +659,46 @@ class Reader {
     return m.next;
   }
 
+  /** "price 700", "shirt price 700", "daam saat sau", "advance 500", "jama 500". */
+  onMoney(kind, i, next) {
+    const j = skipKinds(this.toks, next, ['filler', 'rupee']);
+    const amt = parseAmount(this.toks, j);
+    if (!amt) {
+      this.skip(i, next);
+      return next;
+    }
+    this.emit({ type: kind, amount: amt.value });
+    return skipKinds(this.toks, amt.next, ['rupee']);
+  }
+
+  /** "ghera 60", "chaak 8": a trade measurement with no row on the card, kept as a note. */
+  onTrade(word, i, next) {
+    const m = readMeasurement(this.toks, next);
+    if (!m || m.sign) {
+      this.skip(i, next);
+      return next;
+    }
+    const unit = m.unit === 'cm' ? ' cm' : '';
+    this.emit({ type: 'note', text: `${word} ${formatValue(m.value)}${unit}` });
+    return m.next;
+  }
+
   onCommand(name, next) {
     this.emit({ type: 'command', name });
+    // "balance 800" is not taken as anything: the balance is worked out, and a bare
+    // number is never money.
+    if (name === 'balance') {
+      const j = skipKinds(this.toks, next, ['filler', 'rupee']);
+      const amt = parseAmount(this.toks, j);
+      if (amt) {
+        this.skip(next, amt.next);
+        return amt.next;
+      }
+    }
     if (name === 'new') {
       this.garment = null;
-      this.filled.clear();
+      this.filled = new Set();
+      this.filledBy.clear();
       this.lastField = null;
       this.phoneContext = true;
     }
@@ -581,6 +730,14 @@ class Reader {
     while (before.length < 4 && isNameWord(this.toks, k)) {
       before.push(nameCase(this.toks[k].raw));
       k = skipKinds(this.toks, k + 1, ['filler', 'name']);
+    }
+    if (before.length && kindAt(this.toks, k) === 'ending') {
+      const end = readEnding(this.toks, matchPhrase(this.toks, k).next);
+      if (end) {
+        this.phoneContext = false;
+        this.emit({ type: 'customer', name: before.join(' '), ending: end.ending });
+        return end.next;
+      }
     }
     const phone = startsDigitRun(this.toks, k) ? readPhone(this.toks, k, true) : null;
     if (!phone) {
@@ -644,7 +801,7 @@ class Reader {
     const m = matchPhrase(this.toks, k);
     if (m) {
       const { kind } = m.entry;
-      if (['command', 'delivery', 'garment', 'customer', 'note', 'name'].includes(kind)) return true;
+      if (['command', 'delivery', 'garment', 'customer', 'note', 'name', 'price', 'advance', 'ending'].includes(kind)) return true;
       if (kind === 'field' && readMeasurement(this.toks, m.next)) return true;
     }
     const date = parseDate(this.toks, k, this.now);
@@ -664,8 +821,8 @@ class Reader {
  * @param {{ now?: Date, garment?: string|null, filled?: string[] }} [opts]
  * @returns {{ actions: object[], leftover: string[] }}
  */
-export function parseUtterance(text, { now = new Date(), garment = null, filled = [], previous = null } = {}) {
-  return new Reader(text, { now, garment, filled, previous }).run();
+export function parseUtterance(text, { now = new Date(), garment = null, filled = [], previous = null, filledBy = null } = {}) {
+  return new Reader(text, { now, garment, filled, previous, filledBy }).run();
 }
 
 /**
@@ -682,8 +839,8 @@ export function parseUtterance(text, { now = new Date(), garment = null, filled 
  *   statements: { start:number, end:number, actions:object[] }[],
  *   unread: { text:string, start:number, end:number }[] }}
  */
-export function parseTokens(tokens, { now = new Date(), garment = null, filled = [], previous = null } = {}) {
-  const reader = new Reader(tokens, { now, garment, filled, previous });
+export function parseTokens(tokens, { now = new Date(), garment = null, filled = [], previous = null, filledBy = null } = {}) {
+  const reader = new Reader(tokens, { now, garment, filled, previous, filledBy });
   const { actions, leftover } = reader.run();
   const { toks, ranges, leftoverAt } = reader;
   const statements = [];

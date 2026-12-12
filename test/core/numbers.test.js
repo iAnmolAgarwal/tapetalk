@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseNumber, tokenize, digitValue, numberToWords, formatValue, normalizeScript, phoneticKey,
+  parseNumber, parseAmount, tokenize, digitValue, numberToWords, formatValue, normalizeScript, phoneticKey,
 } from '../../src/core/numbers.js';
 
 const num = (s) => parseNumber(tokenize(s), 0)?.value ?? null;
@@ -152,4 +152,17 @@ test('formatValue writes fraction glyphs', () => {
   assert.equal(formatValue(40), '40');
   assert.equal(formatValue(0.5), '½');
   assert.equal(formatValue(101.6), '101.6');
+});
+
+test('a fraction word before "N sau" is that many hundreds: saadhe teen sau = 350', () => {
+  const amt = (s) => parseAmount(tokenize(s), 0)?.value;
+  assert.equal(amt('saadhe teen sau'), 350);
+  assert.equal(amt('साढ़े तीन सौ'), 350);
+  assert.equal(amt('sava do sau'), 225);
+  assert.equal(amt('paune do sau'), 175);
+  assert.equal(amt('saadhe teen hazaar'), 3500);
+  assert.equal(amt('teen sau'), 300);
+  // Sizes keep their meaning.
+  assert.equal(parseNumber(tokenize('saadhe satrah'), 0).value, 17.5);
+  assert.equal(parseNumber(tokenize('साढ़े सत्रह'), 0).value, 17.5);
 });
