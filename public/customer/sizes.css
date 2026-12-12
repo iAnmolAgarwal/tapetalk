@@ -1,0 +1,120 @@
+/* The customer's "My sizes" (public/customer/sizes.js). Values copied from the approved
+ * prototype finale/design/customer-sizes/index.html;every class starts with sz-.
+ * Works on its own: each colour, font and safe-area value has a local fallback.
+ *
+ * Space for the shell's bottom tab bar: --sz-bar (set it on the container to override).
+ * Default = the prototype's bar height plus its gap above the home indicator:
+ *   calc(var(--sab) + clamp(10px, 2cqh, 18px) + clamp(60px, 16cqi, 64px))  (about 82-88px).
+ * The list keeps --sz-bar + 44px free at its end and fades to cream under the bar.
+ */
+.sz-view,.sz-layer{
+  --sz-cream:var(--cream,#FDF6EE);--sz-ink:var(--ink,#140C08);--sz-butter:var(--butter,#FFF6DD);--sz-peri:var(--peri,#747FFF);
+  --sz-line:rgba(20,12,8,.14);--sz-muted:rgba(20,12,8,.62);
+  --sz-serif:"PT Serif",Georgia,"Times New Roman",serif;
+  --sz-sans:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --sz-deva:"Kohinoor Devanagari","Noto Sans Devanagari","Nirmala UI","Mukta",sans-serif;
+  --sz-shadow:0 1px 2px rgba(80,35,10,.05),0 8px 18px -10px rgba(80,35,10,.22);
+  --sz-sat:var(--sat,env(safe-area-inset-top,0px));--sz-sab:var(--sab,env(safe-area-inset-bottom,0px));
+  --sz-sal:var(--sal,env(safe-area-inset-left,0px));--sz-sar:var(--sar,env(safe-area-inset-right,0px));
+  --sz-pad:clamp(18px,5.6cqi,24px);--sz-padl:calc(var(--sz-pad) + var(--sz-sal));--sz-padr:calc(var(--sz-pad) + var(--sz-sar));
+  --sz-ui:var(--sz-sans);
+  color:var(--sz-ink);font-family:var(--sz-sans);-webkit-font-smoothing:antialiased;font-size:16px;
+}
+.sz-view.sz-hi,.sz-layer.sz-hi,.hi .sz-view,.hi .sz-layer{--sz-ui:var(--sz-deva)}
+:where(.sz-view,.sz-layer) *{box-sizing:border-box;margin:0;padding:0}
+:where(.sz-view,.sz-layer) button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+:where(.sz-view,.sz-layer) :focus{outline:none}
+.sz-view :focus-visible,.sz-layer :focus-visible{outline:3px solid var(--sz-peri);outline-offset:3px}
+:where(.sz-view,.sz-layer) [hidden]{display:none!important}
+
+/* ---------- page ---------- */
+.sz-view{position:absolute;inset:0;overflow:hidden;isolation:isolate;background:var(--sz-cream);
+  --sz-bar:calc(var(--sz-sab) + clamp(10px,2cqh,18px) + clamp(60px,16cqi,64px))}
+.sz-scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  padding:calc(var(--sz-sat) + clamp(14px,3.2cqh,30px)) var(--sz-padr) calc(var(--sz-bar) + 44px) var(--sz-padl)}
+.sz-scroll::-webkit-scrollbar{display:none}
+.sz-topfade{position:absolute;inset:0 0 auto;height:calc(var(--sz-sat) + 16px);background:linear-gradient(var(--sz-cream) calc(var(--sz-sat) + 2px),rgba(253,246,238,0));z-index:5;pointer-events:none}
+.sz-fade{position:absolute;inset:auto 0 0;height:calc(var(--sz-bar) + 48px);background:linear-gradient(rgba(253,246,238,0),rgba(253,246,238,.9) 30px,var(--sz-cream) 46px);z-index:10;pointer-events:none}
+
+/* title row: the shell's language pill goes into [data-lang-slot] at its end */
+.sz-trow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px}
+.sz-trow [data-lang-slot]{flex:none;display:flex}
+.sz-ttl{min-width:0;font:700 clamp(38px,11.4cqi,46px)/1.02 var(--sz-serif);letter-spacing:-.018em}
+.sz-hi .sz-ttl,.hi .sz-ttl{font:600 clamp(32px,9.4cqi,38px)/1.32 var(--sz-deva);letter-spacing:0}
+.sz-cnt{margin-top:clamp(4px,.8cqh,7px);font:400 clamp(15.5px,4.3cqi,17px)/1.3 var(--sz-ui);color:var(--sz-muted)}
+.sz-empty,.sz-note{margin-top:clamp(10px,1.6cqh,14px);max-width:30ch;font:400 clamp(16px,4.4cqi,17.5px)/1.45 var(--sz-ui);color:var(--sz-muted)}
+.sz-note{animation:sz-in .3s ease both}
+.sz-retry{display:inline;color:var(--sz-ink);font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:8px 0;margin:-8px 0}
+
+/* ---------- garment cards ---------- */
+.sz-list{display:flex;flex-direction:column;gap:clamp(12px,1.9cqh,16px);margin-top:clamp(20px,3.2cqh,28px)}
+.sz-card{background:#fff;border-radius:20px;box-shadow:var(--sz-shadow);overflow:hidden;--sz-ci:clamp(14px,4cqi,16px)}
+.sz-ghead{display:flex;align-items:center;gap:clamp(14px,4.4cqi,18px);min-height:clamp(70px,9cqh,78px);padding:8px var(--sz-ci);font:inherit}
+.sz-mini{flex:none;width:46px;height:50px;display:block}
+.sz-mini svg{display:block;width:100%;height:100%;overflow:visible}
+.sz-mini .o{fill:#fff;stroke:var(--sz-ink);stroke-width:1.4;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.sz-mini .l{fill:none;stroke:var(--sz-ink);stroke-width:1;stroke-linecap:round;opacity:.7;vector-effect:non-scaling-stroke}
+.sz-mini .bt{fill:var(--sz-ink);opacity:.8}
+.sz-gn{min-width:0;font:700 clamp(20px,5.6cqi,22px)/1.2 var(--sz-serif);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sz-hi .sz-gn,.hi .sz-gn{font:600 clamp(19px,5.3cqi,21px)/1.3 var(--sz-deva);letter-spacing:0}
+.sz-srow{position:relative;width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;
+  min-height:clamp(66px,8.4cqh,72px);padding:9px var(--sz-ci);text-align:left;transition:background .12s}
+.sz-srow::before{content:"";position:absolute;top:0;left:var(--sz-ci);right:var(--sz-ci);height:1px;background:rgba(20,12,8,.1)}
+.sz-srow:active{background:#FBF6F0}
+.sz-tn{display:block;font:600 clamp(16.5px,4.6cqi,17.5px)/1.25 var(--sz-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sz-dt{display:flex;align-items:center;gap:6px;margin-top:3px;font:400 clamp(14.5px,4cqi,15.5px)/1.25 var(--sz-ui);color:var(--sz-muted);white-space:nowrap;min-height:22px}
+.sz-srow.sz-pinned{background:var(--sz-butter)}
+.sz-srow.sz-pinned:active{background:#FBEFCB}
+.sz-best{display:inline-flex;align-items:center;gap:5px}
+.sz-best::before{content:"·";margin-right:1px}
+.sz-best svg{flex:none;width:13px;height:13px;fill:currentColor}
+.sz-chev{width:20px;height:20px;fill:none;stroke:rgba(20,12,8,.55);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- detail sheet (appended to body, or to ctx.sheetHost with .sz-in-host) ---------- */
+.sz-layer{position:fixed;inset:0;z-index:1000;pointer-events:none;background:none}
+.sz-layer.sz-in-host{position:absolute}
+.sz-dim{position:absolute;inset:0;background:rgba(40,26,16,.3);opacity:0;visibility:hidden;transition:opacity .26s ease,visibility 0s .26s}
+.sz-open .sz-dim{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .26s ease}
+.sz-sheet{position:absolute;left:0;right:0;bottom:0;max-height:calc(100% - var(--sz-sat) - 24px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;pointer-events:auto;
+  background:#fff;border-radius:28px 28px 0 0;padding:0 var(--sz-padr) calc(var(--sz-sab) + clamp(14px,2.6cqh,22px)) var(--sz-padl);
+  box-shadow:0 -10px 30px -12px rgba(60,30,10,.25);transform:translateY(105%);visibility:hidden;
+  transition:transform .32s cubic-bezier(.2,.75,.25,1),visibility 0s .32s}
+.sz-sheet::-webkit-scrollbar{display:none}
+.sz-sheet.sz-on{transform:translateY(var(--dy,0px));visibility:visible;transition:transform .32s cubic-bezier(.2,.75,.25,1)}
+.sz-sheet.sz-drag{transition:none}
+.sz-sheet:focus,.sz-sheet:focus-visible{outline:none}
+.sz-grab{display:grid;place-items:center;height:26px;margin:0 calc(-1 * var(--sz-pad));cursor:grab;touch-action:none}
+.sz-grab span{width:40px;height:4.5px;border-radius:3px;background:#DEDAD6}
+.sz-head{display:flex;align-items:center;gap:10px;margin-top:-2px}
+.sz-head h2{flex:1;min-width:0;font:700 clamp(23px,6.6cqi,26px)/1.2 var(--sz-serif);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sz-hi .sz-head h2{font:600 clamp(21px,6cqi,24px)/1.35 var(--sz-deva);letter-spacing:0}
+.sz-xb{flex:none;width:44px;height:44px;margin-right:-6px;border-radius:50%;display:grid;place-items:center;background:#F6F1EC;color:var(--sz-ink);transition:transform .12s}
+.sz-xb:active{transform:scale(.92)}
+.sz-xb svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.sz-unit{flex:none;display:flex;height:36px;padding:3px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--sz-line)}
+.sz-unit button{min-width:42px;height:30px;padding:0 11px;border-radius:999px;font:600 14.5px/1 var(--sz-ui);color:var(--sz-muted);transition:background .15s,color .15s}
+.sz-hi .sz-unit button{font-size:14px;padding-top:1px}
+.sz-unit button[aria-pressed="true"]{background:var(--sz-ink);color:#fff}
+.sz-sub{margin-top:2px;font:400 clamp(14.5px,4cqi,15.5px)/1.35 var(--sz-ui);color:var(--sz-muted)}
+.sz-szl{margin-top:clamp(8px,1.4cqh,12px)}
+.sz-szr{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:clamp(9px,1.45cqh,12.5px) 0;border-bottom:1px solid rgba(20,12,8,.09)}
+.sz-szr dt{min-width:0;font:400 clamp(15.5px,4.3cqi,16.5px)/1.2 var(--sz-ui);color:var(--sz-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sz-szr dd{flex:none;font:700 clamp(21px,5.9cqi,23px)/1.15 var(--sz-serif);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.sz-acts{display:flex;gap:10px;margin-top:clamp(16px,2.6cqh,22px)}
+.sz-btn{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:7px;height:clamp(50px,6.4cqh,54px);padding:0 12px;border-radius:999px;background:var(--sz-ink);color:#fff;
+  font:600 clamp(16px,4.35cqi,17px)/1 var(--sz-ui);letter-spacing:-.01em;white-space:nowrap;transition:transform .12s,background .2s,color .2s,box-shadow .2s}
+.sz-hi .sz-btn{font-size:clamp(15px,4.1cqi,16px);letter-spacing:0;padding-top:2px}
+.sz-btn:active{transform:scale(.975)}
+.sz-btn svg{flex:none;width:17px;height:17px}
+.sz-btn .sz-ck{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.sz-btn.sz-pin{background:transparent;color:var(--sz-ink);box-shadow:inset 0 0 0 1.5px rgba(20,12,8,.82)}
+.sz-btn.sz-pin svg{fill:currentColor}
+.sz-btn.sz-pin[aria-pressed="true"]{background:var(--sz-butter);color:var(--sz-ink);box-shadow:inset 0 0 0 1.5px #F0DDA6}
+
+/* ---------- motion ---------- */
+@keyframes sz-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes sz-in{from{opacity:0}to{opacity:1}}
+.sz-enter .sz-rise{animation:sz-rise .34s cubic-bezier(.2,.7,.3,1) both;animation-delay:calc(var(--i,0) * 30ms)}
+@media (prefers-reduced-motion:reduce){
+  .sz-view *,.sz-view *::before,.sz-view *::after,.sz-layer *,.sz-layer *::before,.sz-layer *::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important}
+}
