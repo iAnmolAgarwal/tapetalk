@@ -33,7 +33,7 @@ Built at the Scaler x Wispr Flow "India Runs on Voice" hackathon finale, Bengalu
 - **The customer keeps a copy.** The WhatsApp receipt links to the customer's order page: sizes on a drawing of each garment, the bill, the balance to pay by UPI, and a rating once the order is delivered.
 
 <p align="center">
-  <img src="docs/shop-measure-correction.png" width="32%" alt="The tailor app's Measure screen for Ramesh Kumar: a shirt drawing with Collar 15½, Shoulder 18, Chest 41, Sleeve 24½, Waist 36, Length 29 and Cuff 9 on their dimension lines, and the words 'no, chest 41' in the voice bar at the bottom">
+  <img src="docs/shop-measure-correction.png" width="32%" alt="The tailor app's Measure screen for Ramesh Kumar: a shirt drawing with Collar 15½, Shoulder 18, Chest 41 in orange, Sleeve 24½, Waist 36, Length 29 and Cuff 9 on their dimension lines, and the voice strip at the bottom with the dark voice button and the words 'no, chest 41'">
   <img src="docs/shop-sent-card.png" width="32%" alt="The 'Sent to Ramesh' screen: a paper slip from Meher Tailors, Order 0008, Shirt ₹650, Trousers ₹750, Balance ₹900 (Total ₹1,400, Advance ₹500), Ready by Fri 18 Dec, with the line 'This is what Ramesh sees on WhatsApp'">
   <img src="docs/customer-receipt-link.png" width="32%" alt="The customer page behind Ramesh's WhatsApp link: 'Hi Ramesh, it's booked.', Meher Tailors in Indiranagar, ready by Fri 18 Dec, Shirt and Trousers, the bill, and a 'Pay ₹900 by UPI' button">
 </p>
@@ -101,23 +101,23 @@ Every sample shop signs in with its phone number (`5550000101` to `5550000105`) 
 ### The tailor app: tapetalk shop
 
 <p align="center">
-  <img src="docs/shop-welcome.png" width="32%" alt="The tailor app's Welcome screen: 'Hands on the tape, not the pen.', a photo of a smiling tailor with a measuring tape round his neck, and the buttons Create my shop and I already have a shop">
-  <img src="docs/shop-code.png" width="32%" alt="The sign-in code screen: 'Enter the code.', six empty boxes, and the line 'No SMS service is set up on this server. Your code is 814453.'">
-  <img src="docs/shop-home.png" width="32%" alt="Home for Meher Tailors: 'Nothing due today.', ₹3,400 to collect, and the coming orders by day: Priya Sharma's blouse tomorrow, Imran Qureshi's two shirts on Tue 15, Kiran Shetty's kurta on Thu 17 and Ramesh Kumar's shirt and trousers on Fri 18">
+  <img src="docs/shop-welcome.png" width="32%" alt="The tailor app's Welcome screen: 'Hands on the tape, not the pen.', a photo of a smiling tailor with a measuring tape round his neck, the dark round voice button sitting on the top edge of Create my shop, and the link I already have a shop">
+  <img src="docs/shop-code.png" width="32%" alt="The sign-in code screen: 'Enter the code.', 'Sent to +91 55500 00101' (a sample number), six empty boxes, the line 'No SMS service is set up on this server. Your code is 282768.', and the dark voice button on the Open my shop button">
+  <img src="docs/shop-home.png" width="32%" alt="Home for Meher Tailors: 'Nothing due today.', ₹3,400 to collect, a shop icon at top right, and the coming orders by day: Priya Sharma's blouse tomorrow, Imran Qureshi's two shirts on Tue 15, Kiran Shetty's kurta on Thu 17 and Ramesh Kumar's shirt and trousers on Fri 18. The bottom bar shows Home, Orders, the voice button, the tape for a new measurement, and Customers">
 </p>
 <p align="center"><sub>Welcome, signing in with a one-time code (shown on the screen while no SMS service is set up), and Home: what is due, by day, and the money still to collect.</sub></p>
 
 <p align="center">
-  <img src="docs/shop-measure-shirt.png" width="32%" alt="The Measure screen for Imran Qureshi: a shirt drawing with Collar 16, Shoulder 18½, Chest 42, Sleeve 25, Waist 38, Length 30, and Cuff 9½ highlighted in orange because it was said last; the voice bar shows 'cuff 9 and a half'">
-  <img src="docs/shop-wrap-up.png" width="32%" alt="The wrap-up screen for Ramesh Kumar: Shirt ₹650 and Trousers ₹750 with quantity steppers, Total ₹1,400, Advance ₹500, Balance ₹900, Fri 18 picked under Ready by, a camera button for the cloth, a note box, and the voice bar showing 'advance 500, ready by Friday'">
+  <img src="docs/shop-measure-shirt.png" width="32%" alt="The Measure screen for Imran Qureshi: a shirt drawing with Collar 16, Shoulder 18½, Chest 42, Sleeve 25, Waist 38, Length 30, and Cuff 9½ highlighted in orange because it was said last; the voice strip has the dark voice button, 'cuff 9 and a half' and the Done tick">
+  <img src="docs/shop-wrap-up.png" width="32%" alt="The wrap-up screen for Ramesh Kumar: Shirt ₹650 and Trousers ₹750 with quantity steppers, Total ₹1,400, Advance ₹500, Balance ₹900, Fri 18 picked under Ready by, a camera button for the cloth, a note box, Save and send later, and the dark voice button beside Send on WhatsApp">
   <img src="docs/shop-order-ready.png" width="32%" alt="The Order screen for Arjun Rao, 'ready for pickup', with the steps Booked, Ready and Delivered, his shirt and trousers with their sizes, the bill, and the buttons Remind about ₹800 and Mark delivered">
 </p>
 <p align="center"><sub>Measuring: each size sits on the line it measures, and the one just said is in orange. Wrap-up: prices, advance and ready-by day, all said in one breath. One order: its stage, its garments and sizes, its bill and the next thing to do.</sub></p>
 
 <p align="center">
-  <img src="docs/shop-orders.png" width="32%" alt="Orders: a filter button set to All orders, 10 orders, and order cards with garment drawings, order numbers, due dates and a Booked, Ready, Delivered track for each">
-  <img src="docs/shop-my-shop.png" width="32%" alt="My shop: a drawing of a shop front with the sign Meher Tailors, the area Indiranagar, the figures 4.6 rating, 80% on time and 5 ratings, and rows for Shop details, UPI ID, Language and Read sizes back">
-  <img src="docs/shop-measure-hindi.png" width="32%" alt="The Measure screen in Hindi for सुनील वर्मा: a kurta drawing with गला 15, कंधा 17½, छाती 40, कमर 38, बाजू 24 and लंबाई 40, filled from the Hindi sentence shown in the voice bar">
+  <img src="docs/shop-orders.png" width="32%" alt="Orders: a filter button set to All orders, 10 orders, and cards for Priya Sharma, Imran Qureshi, Kiran Shetty, Ramesh Kumar and Arjun Rao (₹800 to collect), each with a garment drawing, order number, due date and a Booked, Ready, Delivered track, above the bottom bar">
+  <img src="docs/shop-my-shop.png" width="32%" alt="My shop, opened from the shop icon on Home: a drawing of a shop front with the sign Meher Tailors, Indiranagar, 4.6 rating, 80% on time and 5 ratings, and rows for Shop details, UPI ID, Language, Read sizes back and Voice understanding">
+  <img src="docs/shop-measure-hindi.png" width="32%" alt="The Measure screen in Hindi for सुनील वर्मा: a kurta drawing with गला 15, कंधा 17½, छाती 40, कमर 38, बाजू 24 and लंबाई 40, with the Hindi words 'बाजू 24, लंबाई 40' in the voice strip">
 </p>
 <p align="center"><sub>Orders, searchable and filtered by stage and payment. My shop, with the rating and on-time figures that customers' ratings produce. And the whole app in Hindi: a kurta filled from a sentence spoken in Hindi.</sub></p>
 
@@ -139,23 +139,23 @@ Every sample shop signs in with its phone number (`5550000101` to `5550000105`) 
 ### The customer app: tapetalk
 
 <p align="center">
-  <img src="docs/customer-welcome.png" width="32%" alt="The customer app's Welcome screen: 'Your tailor remembers you.', 'Your sizes are saved. Your order is on your phone.', a photo of a tailor handing a folded shirt to a smiling customer, and the buttons See my orders and Find a tailor near me">
-  <img src="docs/customer-orders.png" width="32%" alt="Orders for the sample customer: filters All tailors and All garments, and four orders: Meher Tailors' shirt and trousers ready to collect with ₹800 due, Noor Stitch House's kurta ready by Sat 19 Dec with ₹700 due, a delivered shirt with ₹250 due, and a paid pair of trousers">
-  <img src="docs/customer-order-hindi.png" width="32%" alt="An order page in Hindi: 'नमस्ते Arjun, ऑर्डर तैयार है।', the steps बुक, तैयार and डिलीवर, शर्ट and पैंट, the bill कुल ₹1,300, एडवांस ₹500, बाकी ₹800, and the button UPI से ₹800 चुकाएँ">
+  <img src="docs/customer-welcome.png" width="32%" alt="The customer app's Welcome screen: 'Your tailor remembers you.', 'Your sizes are saved. Your order is on your phone.', a photo of a tailor handing a folded shirt to a smiling customer, the white round voice button with a multicolour wave on top of See my orders, and the link Find a tailor near me">
+  <img src="docs/customer-orders.png" width="32%" alt="Orders for the sample customer: filters All tailors and All garments, and four orders: Meher Tailors' shirt and trousers ready to collect with ₹800 due, Noor Stitch House's kurta ready by Sat 19 Dec with ₹700 due, a delivered shirt with ₹250 due, and Meher Tailors' trousers. The bottom bar shows Orders, the white voice button and My sizes">
+  <img src="docs/customer-order-hindi.png" width="32%" alt="An order page in Hindi: 'नमस्ते Arjun, ऑर्डर तैयार है।', the steps बुक, तैयार and डिलीवर, शर्ट and पैंट, the bill कुल ₹1,300, एडवांस ₹500, बाकी ₹800, and the white voice button on top of the button UPI से ₹800 चुकाएँ">
 </p>
 <p align="center"><sub>Welcome, every order with every tailor in one list, and an order page (here in Hindi).</sub></p>
 
 <p align="center">
-  <img src="docs/customer-garment-sizes.png" width="32%" alt="A garment's sizes on the order page: 'Shirt, Measured on Mon 7 Dec at Meher Tailors', a shirt drawing with each size on its line, and the same sizes in a table, all in inches">
+  <img src="docs/customer-garment-sizes.png" width="32%" alt="A garment's sizes on the order page: 'Shirt, Measured on Mon 7 Dec at Meher Tailors', a shirt drawing with Collar 15½, Shoulder 18, Chest 40, Sleeve 24½, Waist 36 and Length 29, and the same sizes in a table, all in inches">
   <img src="docs/customer-pay-upi.png" width="32%" alt="The pay sheet: 'Pay Meher Tailors', ₹800, UPI ID mehertailors@okaxis, and the buttons Open my UPI app, Copy UPI ID and I've paid">
   <img src="docs/customer-rating.png" width="32%" alt="The rating sheet: 'How did it go?' for Noor Stitch House's shirt, with five stars for Fit, Yes picked for 'Was it ready by Fri 11 Dec?', four stars for Service, and a Send rating button">
 </p>
 <p align="center"><sub>On an order: the sizes of each garment on its drawing, the balance paid through the customer's own UPI app, and, once delivered, a rating in three parts: fit, on time and service.</sub></p>
 
 <p align="center">
-  <img src="docs/customer-my-sizes.png" width="32%" alt="My sizes: three garments (shirt, kurta, trousers), each with the shops and dates that measured it; the Meher Tailors shirt from 7 Dec is marked Best fit">
-  <img src="docs/customer-find-tailor.png" width="32%" alt="Find a tailor: 'Tailors near you.' in Indiranagar, with shop-front drawings for Meher Tailors (200 m, 4.6, 80% on time, 5 ratings), Noor Stitch House (Koramangala, 4.5 km), Kavya Boutique (HSR Layout, new on tapetalk) and Sri Lakshmi Ladies Tailor (Jayanagar, 7.3 km)">
-  <img src="docs/customer-tailor-page.png" width="32%" alt="A tailor's page: Meher Tailors, Indiranagar, 200 m away, on tapetalk since 2025; What customers say: Fit 4.6, On time 80%, Service 4.6, from 5 ratings; 2 orders with this tailor; Stitches: Shirt, Trousers, Kurta, Blouse; a Get directions button and call and chat buttons">
+  <img src="docs/customer-my-sizes.png" width="32%" alt="My sizes: three garments (shirt, kurta, trousers), each with the shops and dates that measured it; the Meher Tailors shirt from 7 Dec is marked Best fit. The bottom bar shows Orders, the white voice button and My sizes">
+  <img src="docs/customer-find-tailor.png" width="32%" alt="Find a tailor: 'Tailors near you.' in Indiranagar, with shop-front drawings for Meher Tailors (200 m, 4.6, 80% on time, 5 ratings), Noor Stitch House (Koramangala, 4.5 km, 4.3, 75% on time, 3 ratings), Kavya Boutique (HSR Layout, 6.7 km, new on tapetalk) and Sri Lakshmi Ladies Tailor (Jayanagar, 7.3 km)">
+  <img src="docs/customer-tailor-page.png" width="32%" alt="A tailor's page: Meher Tailors, Indiranagar, 200 m away, on tapetalk since 2025; What customers say: Fit 4.6, On time 80%, Service 4.6, from 5 ratings; 2 orders with this tailor; Stitches: Shirt, Trousers, Kurta, Blouse; call and chat buttons and a Get directions button">
 </p>
 <p align="center"><sub>My sizes from every tailor, with one set per garment pinned as the best fit. Tailors near you, nearest first. And one tailor's page, built only from ratings on real orders.</sub></p>
 
@@ -271,7 +271,7 @@ With voice mode off, or with no model key, the tailor app still measures by voic
   - no public route returns a phone number, a name or a size;
   - every GET leaves the database unchanged, because link previews and crawlers fetch with GET;
   - nothing sensitive is readable in the raw database files.
-- The screenshots in this README come from the app, driven in headless Chrome at phone size (390 px wide), with the sample shops loaded.
+- The screenshots in this README come from the app, driven in headless Chrome at phone size (390 px wide), with the sample shops loaded. Three of them (the sent slip, the customer's receipt page and the Order screen) were taken a few days before the finale build and do not show the voice button.
 
 ## What is not done yet
 
