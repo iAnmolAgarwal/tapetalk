@@ -6,6 +6,15 @@ export const MAX_AUDIO = 2 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 15_000;
 const DEFAULT_BASE_URL = 'https://api.elevenlabs.io';
 const DEFAULT_MODEL = 'scribe_v3';
+// The second listen keeps number words as spoken ("साढ़े चालीस"), which the live stream turns into wrong digits.
+const DEFAULT_VERIFY_MODEL = 'scribe_v2';
+const VERIFY_TIMEOUT_MS = 2500;
+const OPENAI_TRANSCRIBE_URL = 'https://api.openai.com/v1/audio/transcriptions';
+const OPENAI_TRANSCRIBE_MODEL = 'gpt-4o-transcribe';
+const VERIFY_HINT = {
+  hi: 'दर्ज़ी के नाप: सीना, कमर, कंधा, लंबाई, आस्तीन। साढ़े चालीस, सवा बयालीस, पौने अठारह, डेढ़, ढाई।',
+  en: 'Tailor measurements: chest, waist, shoulder, length, sleeve. Forty and a half, thirty two and a quarter.',
+};
 const DEFAULT_DAILY_LIMIT = 20000;
 
 const AUDIO_TYPES = new Map([
@@ -123,38 +132,59 @@ export async function handleTranscribe(req, url, config, state) {
   const audio = await readAudio(req);
   if (!audio.length) throw new HttpError(400, 'Empty audio');
 
+  // verify=1: a second listen to one finished sentence, on the model that keeps number words.
+  const verify = url.searchParams.get('verify') === '1';
+  const fetchFn = config.transcribeFetch || fetch;
   const form = new FormData();
-  form.append('model_id', config.elevenLabsModel || DEFAULT_MODEL);
+  form.append('model_id', verify ? (config.elevenLabsVerifyModel || DEFAULT_VERIFY_MODEL) : (config.elevenLabsModel || DEFAULT_MODEL));
   form.append('language_code', lang);
   form.append('tag_audio_events', 'false');
   form.append('timestamps_granularity', 'none');
   for (const term of keyterms(lang)) form.append('keyterms', term);
   form.append('file', new Blob([audio], { type }), `speech.${ext}`);
 
-  let upstream;
+  let failure;
   try {
-    upstream = await fetch(`${config.elevenLabsBaseUrl || DEFAULT_BASE_URL}/v1/speech-to-text`, {
+    const upstream = await fetchFn(`${config.elevenLabsBaseUrl || DEFAULT_BASE_URL}/v1/speech-to-text`, {
       method: 'POST',
       headers: { 'xi-api-key': config.elevenLabsKey },
       body: form,
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(verify ? VERIFY_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS),
     });
+    if (!upstream.ok) {
+      await upstream.arrayBuffer().catch(() => {});
+      failure = new HttpError(502, `Speech service error (${upstream.status})`);
+    } else {
+      const data = await upstream.json().catch(() => null);
+      if (!data) failure = new HttpError(502, 'Speech service sent an unreadable reply');
+      else if (typeof data.text !== 'string') failure = new HttpError(502, 'Speech service sent no text');
+      else return [200, { text: data.text.trim(), engine: 'elevenlabs' }];
+    }
   } catch (err) {
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-    throw new HttpError(502, timedOut ? 'Speech service timed out' : 'Speech service unreachable');
+    failure = new HttpError(502, timedOut ? 'Speech service timed out' : 'Speech service unreachable');
   }
-  if (!upstream.ok) {
-    await upstream.arrayBuffer().catch(() => {});
-    throw new HttpError(502, `Speech service error (${upstream.status})`);
+
+  // The second listener, when a key for it is set.
+  if (verify && config.openaiKey) {
+    try {
+      const alt = new FormData();
+      alt.append('model', config.openaiTranscribeModel || OPENAI_TRANSCRIBE_MODEL);
+      alt.append('language', lang);
+      alt.append('prompt', VERIFY_HINT[lang]);
+      alt.append('file', new Blob([audio], { type }), `speech.${ext}`);
+      const res = await fetchFn(config.openaiTranscribeUrl || OPENAI_TRANSCRIBE_URL, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${config.openaiKey}` },
+        body: alt,
+        signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+      });
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      if (typeof data?.text === 'string') return [200, { text: data.text.trim(), engine: 'openai' }];
+      if (!res.ok) await res.arrayBuffer().catch(() => {});
+    } catch { /* the first failure is the one reported */ }
   }
-  let data;
-  try {
-    data = await upstream.json();
-  } catch {
-    throw new HttpError(502, 'Speech service sent an unreadable reply');
-  }
-  if (typeof data?.text !== 'string') throw new HttpError(502, 'Speech service sent no text');
-  return [200, { text: data.text.trim(), engine: 'elevenlabs' }];
+  throw failure;
 }
 
 // ---------------------------------------------------------------------------

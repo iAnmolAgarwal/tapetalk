@@ -12,6 +12,7 @@
 // mount(container, ctx) -> { unmount() }; ctx is described in ctxFor() below.
 import { WORDS } from './words.js';
 import { api } from './api.js';
+import { watchDom, swapDom } from '../forms.js';
 
 const local = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -88,11 +89,16 @@ function applyLang() {
   nav.setAttribute('aria-label', t.tabs);
   for (const b of nav.querySelectorAll('.nb')) b.querySelector('span').textContent = t.nav[b.dataset.tab];
 }
-pill.addEventListener('click', () => {
-  lang = lang === 'en' ? 'hi' : 'en';
+function setLang(next) {
+  lang = next === 'hi' ? 'hi' : 'en';
   local.set('tt.lang', lang);
   applyLang();
   for (const cb of [...langSubs]) { try { cb(lang); } catch (err) { console.error(err); } }
+  try { swapDom(vhost.parentElement || vhost, lang); } catch { /* display only */ }
+  voice?.langChanged(lang);
+}
+pill.addEventListener('click', () => {
+  setLang(lang === 'en' ? 'hi' : 'en');
   if (pill.isConnected) pill.focus({ preventScroll: true });
 });
 
@@ -104,6 +110,31 @@ function placePill() {
   if (pill.parentNode !== slot) slot.append(pill);
 }
 new MutationObserver(placePill).observe(vhost, { childList: true, subtree: true });
+// Names, places and notes people typed show in the app's language (../forms.js).
+watchDom(vhost.parentElement || vhost, () => lang);
+
+/* ---------- voice mode (public/customer/voice.js) ---------- */
+// Loaded after the first screen, and only when the server has it on and the address has no
+// ?agent=0; otherwise there is no button and the app is exactly as without it. The wave button
+// sits bottom centre: in the middle of the tab bar, or in its own bar on screens without one.
+// ?brain=off keeps voice mode but makes no calls to the server's agent.
+let voice = null;
+// The server says voiceAgent: true when the agent is on, and leaves the field out when it is off.
+const agentOff = (c) => !c || c.voiceAgent !== true;
+async function loadVoice() {
+  if (Q0.get('agent') === '0') return;
+  let cfg = null;
+  try { cfg = await api('/api/config'); } catch { return; }
+  if (agentOff(cfg)) return;
+  try {
+    const { createVoice } = await import('./voice.js');
+    voice = createVoice({
+      go, back, setLang, screen, vhost, nav,
+      get lang() { return lang; },
+      get signedIn() { return Boolean(me); },
+    }, cfg, { brain: Q0.get('brain') !== 'off' });
+  } catch (err) { console.error(err); }
+}
 
 /* ---------- signed in? ---------- */
 let me = null; // { phone }
@@ -202,7 +233,7 @@ async function render(dir) {
     for (const cb of [...langSubs]) langSubs.delete(cb);
     try { current.view?.unmount?.(); } catch (err) { console.error(err); }
     // Sheets a screen put into the phone screen leave with it.
-    for (const el of [...screen.children]) if (![vhost, nav].includes(el) && !el.matches('.sbar,.home')) el.remove();
+    for (const el of [...screen.children]) if (![vhost, nav].includes(el) && !el.matches('.sbar,.home,.vbar,.vstrip')) el.remove();
   }
   const container = document.createElement('div');
   container.className = 'vroot';
@@ -220,9 +251,11 @@ async function render(dir) {
   const view = mod.mount(container, ctxFor(route));
   current = { route, view, container };
   placePill();
+  voice?.routed();
   window.scrollTo(0, 0);
 }
 
 applyLang();
 await loadMe();
 render(null);
+loadVoice();

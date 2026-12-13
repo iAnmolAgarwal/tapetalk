@@ -14,6 +14,10 @@ import { meCookie, clearMeCookie } from './customer-auth.js';
 // options.bodyLimit raises the 100 KB body limit for one route.
 // Every GET must be read only (test/server/get-safe.test.js runs all of them).
 const ok = (payload) => [200, payload];
+// An answer with user-entered text also carries its cached English and Hindi forms (forms.js).
+const okF = (app, payload) => ok(app.forms ? app.forms.attach(payload) : payload);
+// A save queues the new names and notes for their forms. Never fails or slows the save.
+const wantForms = (app, items) => { try { app.forms?.want(items); } catch { /* display only */ } };
 const LEGACY = { legacy: true };
 const SHOP = { shop: true };
 const LINK = { link: true };
@@ -80,6 +84,8 @@ const routes = [
       codeProvider: app.codes.sender.name,
       // The phone sends its trace lines to /api/client-log only when this is true (CLIENT_LOG=1).
       clientLog: Boolean(config.clientLog),
+      // The voice agent (/api/agent) answers; the field is left out when it is off.
+      ...(config.voiceAgent ? { voiceAgent: true } : {}),
     })],
 
   // ---- Shops and sign-in ----
@@ -150,21 +156,28 @@ const routes = [
     return signedIn(shop, ctx, 201, { phone, pin });
   }],
 
-  ['GET', '/api/shop/me', ({ shop, app }) => ok({ shop: app.shops.view(shop) }), SHOP],
+  ['GET', '/api/shop/me', ({ shop, app }) => okF(app, { shop: app.shops.view(shop) }), SHOP],
 
-  ['PUT', '/api/shop/me', ({ shop, body, app }) => ok({ shop: app.shops.update(shop, body) }), SHOP],
+  ['PUT', '/api/shop/me', ({ shop, body, app }) => {
+    const view = app.shops.update(shop, body);
+    wantForms(app, app.forms?.collect(view) ?? []);
+    return ok({ shop: view });
+  }, SHOP],
 
   // ---- Card backups (shop id always from the session) ----
 
   ['GET', '/api/shop/cards', ({ shop, query, app }) => {
     const raw = query.get('since') ?? '0';
     if (!/^\d{1,15}$/.test(raw)) throw new HttpError(400, 'since must be a whole number');
-    return ok(app.cards.pull(shop.id, Number(raw)));
+    return okF(app, app.cards.pull(shop.id, Number(raw)));
   }, SHOP],
 
   ['PUT', '/api/shop/cards/:id', ({ shop, params, body, app }) => {
     const id = cardParam(params.id);
-    return ok(app.cards.put(shop.id, parseCard(id, body)));
+    const card = parseCard(id, body);
+    const r = app.cards.put(shop.id, card);
+    wantForms(app, app.forms?.ofCard(card) ?? []);
+    return ok(r);
   }, SHOP],
 
   // ?rev=<n>: the rev the phone deletes. A card saved since with a higher rev is kept (409).
@@ -209,7 +222,7 @@ const routes = [
 
   // ---- Customer links: the token in the path is the only key. GETs are read only. ----
 
-  ['GET', '/api/r/:token', ({ params, app }) => ok(app.customerLinks.view(params.token)), LINK],
+  ['GET', '/api/r/:token', ({ params, app }) => okF(app, app.customerLinks.view(params.token)), LINK],
   ['GET', '/api/r/:token/state', ({ params, app }) => ok(app.customerLinks.state(params.token)), LINK],
   ['POST', '/api/r/:token/rating', ({ params, body, app }) => ok(app.customerLinks.rate(params.token, body)), LINK],
   ['POST', '/api/r/:token/paid', ({ params, app }) => ok(app.customerLinks.paid(params.token)), LINK],
@@ -245,14 +258,14 @@ const routes = [
     return [200, { ok: true }, { 'Set-Cookie': clearMeCookie(ctx.req, ctx.config.publicUrl) }];
   }],
 
-  ['GET', '/api/me/orders', ({ me, app }) => ok(app.customerLinks.listForPhone(me.phone)), ME],
-  ['GET', '/api/me/orders/:id', ({ me, params, app }) => ok(app.customerLinks.viewOwn(me.phone, params.id)), ME],
+  ['GET', '/api/me/orders', ({ me, app }) => okF(app, app.customerLinks.listForPhone(me.phone)), ME],
+  ['GET', '/api/me/orders/:id', ({ me, params, app }) => okF(app, app.customerLinks.viewOwn(me.phone, params.id)), ME],
   ['GET', '/api/me/orders/:id/state', ({ me, params, app }) => ok(app.customerLinks.stateOwn(me.phone, params.id)), ME],
   ['POST', '/api/me/orders/:id/rating', ({ me, params, body, app }) => ok(app.customerLinks.rateOwn(me.phone, params.id, body)), ME],
   ['POST', '/api/me/orders/:id/paid', ({ me, params, app }) => ok(app.customerLinks.paidOwn(me.phone, params.id)), ME],
 
   // My sizes (src/server/customer-sizes.js).
-  ['GET', '/api/me/sizes', async ({ me, app }) => ok((await lazy('./customer-sizes.js')).sizesForPhone(app, me.phone)), ME],
+  ['GET', '/api/me/sizes', async ({ me, app }) => okF(app, (await lazy('./customer-sizes.js')).sizesForPhone(app, me.phone)), ME],
   ['PUT', '/api/me/best-fit', async ({ me, body, app }) => {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Body must be a JSON object');
     const mod = await lazy('./customer-sizes.js');
@@ -260,12 +273,25 @@ const routes = [
   }, ME],
 
   // Find a tailor (src/server/directory.js). Public: only what the pages show.
-  ['GET', '/api/tailors', async ({ query, app }) => ok((await lazy('./directory.js')).listShops(app, whereOf(query)))],
+  ['GET', '/api/tailors', async ({ query, app }) => okF(app, (await lazy('./directory.js')).listShops(app, whereOf(query)))],
   ['GET', '/api/tailors/:id', async ({ params, query, app, req }) => {
     const me = app.customerSessions.customerFor(req);
     const page = (await lazy('./directory.js')).shopPage(app, params.id, { phone: me?.phone ?? null, ...whereOf(query) });
     if (!page) throw new HttpError(404, 'Tailor not found');
-    return ok(page);
+    return okF(app, page);
+  }],
+
+  // The English and Hindi forms of names and notes the phone shows (forms.js): what is cached
+  // now; the rest is queued, so asking again later gets more. A shop or a customer session.
+  ['POST', '/api/forms', ({ body, app, req }) => {
+    if (!app.sessions.shopFor(req) && !app.customerSessions.customerFor(req)) throw new HttpError(401, 'Sign in first');
+    const list = body?.texts;
+    if (!Array.isArray(list) || list.length > 400) throw new HttpError(400, 'texts must be a list of up to 400');
+    const items = list.map((t) => (typeof t === 'string' ? { text: t, kind: 'name' } : { text: t?.text, kind: t?.kind === 'note' ? 'note' : 'name' }))
+      .filter((it) => typeof it.text === 'string' && it.text.length <= 300);
+    if (!app.forms) return ok({ forms: {} });
+    app.forms.want(items);
+    return ok({ forms: app.forms.lookup(items.map((it) => it.text)) });
   }],
 
   // ---- LEGACY: Round 2 open routes, still used by the current tailor app. ----

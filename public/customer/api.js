@@ -1,3 +1,5 @@
+import { addForms } from '../forms.js';
+
 // JSON over fetch for the customer screens. Resolves with the answer; rejects with an Error
 // that carries .status (0 when there is no connection), .offline, and the answer's fields
 // (for example attemptsLeft) so a screen can choose its own words.
@@ -16,6 +18,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
+  if (data?.forms) addForms(data.forms);
   if (!res.ok) {
     const err = Object.assign(new Error(data?.error || `HTTP ${res.status}`), data || {}, { status: res.status });
     const ra = Number(res.headers.get('retry-after'));

@@ -44,7 +44,7 @@ test('sign-in phone field: long enough for a pasted +91 number, and normalised',
 test('pay sheet: "Copied" only when the copy worked; otherwise a line to copy the UPI ID by hand', () => {
   const words = src('words.js');
   assert.ok(words.includes("copyFail: 'Could not copy. Press and hold the UPI ID above to copy it.'"));
-  assert.ok(words.includes("copyFail: 'कॉपी नहीं हुआ। ऊपर UPI ID को दबाकर रखें और कॉपी करें।'"));
+  assert.ok(words.includes("copyFail: 'कॉपी नहीं हुआ। ऊपर UPI आईडी को दबाकर रखें और कॉपी करें।'"));
   const js = src('order.js');
   assert.match(js, /copyFail = !ok;/);
   assert.match(js, /if \(ok\) copiedT = setTimeout/);

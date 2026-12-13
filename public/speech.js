@@ -20,6 +20,30 @@ export const streamSupported = Boolean(
 const SAMPLE_RATE = 16000;
 const OPEN_TIMEOUT_MS = 8000;
 const FINAL_WAIT_MS = 2000;
+// Second listen for Hindi sentences with numbers; `?verify=0` turns it off.
+const VERIFY_HINDI = !/[?&]verify=0\b/.test(globalThis.location?.search ?? '');
+const VERIFY_WAIT_MS = 2500;
+const UTTER_MAX_BYTES = SAMPLE_RATE * 2 * 12;
+
+/** 16-bit mono chunks as one WAV file, with the quiet lead-in cut. */
+function wavOf(parts) {
+  let total = 0;
+  for (const p of parts) total += p.byteLength;
+  const pcm = new Int16Array(total / 2);
+  let at = 0;
+  for (const p of parts) { pcm.set(new Int16Array(p), at); at += p.byteLength / 2; }
+  let first = 0;
+  while (first < pcm.length && Math.abs(pcm[first]) < 500) first += 1;
+  const body = pcm.subarray(Math.max(0, first - SAMPLE_RATE * 0.3));
+  const out = new DataView(new ArrayBuffer(44 + body.length * 2));
+  const tag = (o, t) => { for (let i = 0; i < 4; i += 1) out.setUint8(o + i, t.charCodeAt(i)); };
+  tag(0, 'RIFF'); out.setUint32(4, 36 + body.length * 2, true); tag(8, 'WAVE'); tag(12, 'fmt ');
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, SAMPLE_RATE, true); out.setUint32(28, SAMPLE_RATE * 2, true);
+  out.setUint16(32, 2, true); out.setUint16(34, 16, true); tag(36, 'data'); out.setUint32(40, body.length * 2, true);
+  for (let i = 0; i < body.length; i += 1) out.setInt16(44 + i * 2, body[i], true);
+  return out.buffer;
+}
 const STREAM_PAUSE_MS = 60_000;
 const STALL_BYTES = 160_000; // about four seconds of audio the socket could not send: the line has dropped // after a failure, the browser engine is used this long before streaming is tried again
 
@@ -167,6 +191,11 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
   let lastPartial = '';
   let heard = ''; // committed words so far, for previous_text on a new session
   let reconnects = [];
+  // The sound of the sentence being said, kept so a finished Hindi sentence can be heard a second time.
+  let utter = [];
+  let utterBytes = 0;
+  let settling = Promise.resolve();
+  let waiting = 0;
 
   const short = () => (lang.startsWith('hi') ? 'hi' : 'en');
 
@@ -248,6 +277,11 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
   function sendAudio(buf) {
     // While the card is read aloud, the service hears silence, so the socket stays open.
     if (paused) new Int16Array(buf).fill(0);
+    else if (verifyOn()) {
+      utter.push(buf.slice(0));
+      utterBytes += buf.byteLength;
+      while (utterBytes > UTTER_MAX_BYTES && utter.length > 1) utterBytes -= utter.shift().byteLength;
+    }
     if (ws && ws.readyState === WebSocket.OPEN) {
       if (ws.bufferedAmount > STALL_BYTES) { reconnect(); return; }
       while (queue.length) sendChunk(ws, queue.shift());
@@ -263,13 +297,55 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
     const text = lastPartial;
     lastPartial = '';
     // Commit first, then clear: the words never leave the transcript in between.
-    if (text) commitText(text);
-    onInterim?.('');
+    settleFinal(text);
+    if (!waiting) onInterim?.('');
   }
 
   function commitText(text) {
     heard = `${heard} ${text}`.slice(-400);
     onFinal?.(text);
+  }
+
+  const verifyOn = () => VERIFY_HINDI && short() === 'hi';
+
+  function takeUtterance() {
+    const parts = utter;
+    utter = [];
+    utterBytes = 0;
+    return parts;
+  }
+
+  // The live stream writes Hindi number words as digits and gets halves and quarters wrong
+  // ("साढ़े चालीस" comes back as 45). A sentence with a number in it is heard once more by the
+  // upload model, which keeps the words. Slow or failed: the live words stand.
+  function settleFinal(text) {
+    const parts = takeUtterance();
+    if (!text) return;
+    if (!verifyOn() || !/[0-9०-९]/.test(text) || !parts.length) {
+      // Nothing waiting: commit at once, as before. Otherwise keep the spoken order.
+      if (!waiting) commitText(text);
+      else settling = settling.then(() => commitText(text));
+      return;
+    }
+    onInterim?.(text);
+    const started = Date.now();
+    waiting += 1;
+    settling = settling.then(async () => {
+      let better = '';
+      try {
+        const res = await fetch('/api/transcribe?lang=hi&verify=1', {
+          method: 'POST',
+          headers: { 'Content-Type': 'audio/wav' },
+          body: wavOf(parts),
+          signal: AbortSignal.timeout(VERIFY_WAIT_MS),
+        });
+        if (res.ok) better = String((await res.json())?.text ?? '').trim();
+      } catch { /* the live words stand */ }
+      trace('second listen', Date.now() - started, 'ms', better ? 'used' : 'kept live');
+      waiting -= 1;
+      commitText(better || text);
+      if (!lastPartial) onInterim?.('');
+    });
   }
 
   function drop(sock) {
@@ -299,7 +375,7 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
     if (sock === closing) {
       if (m.kind === 'committed' || m.kind === 'error') {
         lastPartial = '';
-        if (m.text) commitText(m.text);
+        settleFinal(m.text);
         onInterim?.('');
         closing = null;
         drop(sock);
@@ -316,8 +392,8 @@ function createStreamListener({ onInterim, onFinal, onState, onFail }) {
       onInterim?.(m.text);
     } else if (m.kind === 'committed') {
       lastPartial = '';
-      if (m.text) commitText(m.text);
-      onInterim?.('');
+      settleFinal(m.text);
+      if (!waiting) onInterim?.('');
     } else if (m.kind === 'error') {
       if (m.action === 'fallback') fail(m.error);
       else if (m.action === 'reconnect') reconnect();

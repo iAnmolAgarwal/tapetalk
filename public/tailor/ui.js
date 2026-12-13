@@ -59,6 +59,8 @@ export const IC = {
   home: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M3.6 10.4 12 3.6l8.4 6.8v8.8a1.6 1.6 0 0 1-1.6 1.6h-4.1v-5.6a.9.9 0 0 0-.9-.9h-3.6a.9.9 0 0 0-.9.9v5.6H5.2a1.6 1.6 0 0 1-1.6-1.6z"/></svg>',
   orders: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M5.5 3.4h13v17.4l-2.17-1.45-2.16 1.45L12 19.35l-2.17 1.45-2.16-1.45L5.5 20.8z"/><path d="M9 8.2h6M9 11.7h6M9 15.2h3.6"/></svg>',
   customers: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="9" cy="8.2" r="3.4"/><path class="f" d="M2.8 19.8c0-3.5 2.8-5.9 6.2-5.9s6.2 2.4 6.2 5.9"/><path d="M15.4 4.9a3.1 3.1 0 0 1 0 6.1M17.6 14.3c2.2.6 3.6 2.6 3.6 5.5"/></svg>',
+  // A tape measure: the round case with its hub, and the tape pulled out with its marks.
+  measure: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="9.4" cy="10.4" r="6.6"/><circle cx="9.4" cy="10.4" r="2"/><path d="M9.4 17h11.4v-3.7h-5.5"/><path d="M13.6 17v-1.7M16.4 17v-1.7M19.2 17v-1.7"/></svg>',
   shop: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M4.3 10.9v9.3h15.4v-9.3"/><path class="f" d="M2.6 8.6 4.2 3.8h15.6l1.6 4.8a2.2 2.2 0 0 1-4.7 0 2.2 2.2 0 0 1-4.7 0 2.2 2.2 0 0 1-4.7 0 2.2 2.2 0 0 1-4.7 0z"/><path d="M9.6 20.2v-5h4.8v5"/></svg>',
   // wrap-up, Orders and the Order screen (from the approved prototypes)
   minus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>',

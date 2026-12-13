@@ -7,8 +7,10 @@
 // drawing inside createPages(), so it cannot be imported without changing that file; if it
 // is ever exported, this file can call it instead.
 //
-// The sign shows the shop's name as the tailor typed it (never translated): it shrinks to
-// fit the board, then ends in "…".
+// The sign shows the shop's name as the tailor typed it, in the app's script when a form is
+// known (../forms.js transliterates names, never translates them): it shrinks to fit the
+// board, then ends in "…".
+import { shown } from '../forms.js';
 
 export const AWNING_COLOURS = { periwinkle: '#747FFF', sunflower: '#FFD022', pink: '#F26FA3', orange: '#FF5A0A' };
 
@@ -57,6 +59,7 @@ const graphemes = (s) => (typeof Intl !== 'undefined' && Intl.Segmenter
 export function fitSign(svg, name) {
   const el = svg && svg.querySelector('.tl-sign');
   if (!el || !svg.getBoundingClientRect().width) return false;
+  name = shown(name, document.documentElement.lang === 'hi' ? 'hi' : 'en'); // in the app's language (../forms.js)
   const MAX = 192; const BIG = 25; const SMALL = 17;
   el.textContent = name;
   el.style.fontSize = `${BIG}px`;

@@ -6,6 +6,7 @@ import {
   $, $$, esc, IC, miniHTML, railIconSVG, reduced, toast, toastAction, dayStart, parseYmd, daysBetween, rupees, prettyPhone, digitsOf, phoneTen, artOf,
   phoneMatches, homeWork, measuresInPlace, canCollect,
 } from './ui.js';
+import { shown, matches } from '../forms.js';
 
 const pad = (n) => String(n ?? '').padStart(4, '0');
 let closeOrdersSheet = null;
@@ -80,7 +81,7 @@ export function createPages(app) {
     root.classList.toggle('empty-home', isNew);
     let list = '';
     if (isNew) {
-      list = `<div class="card static">${miniHTML(['shirt'])}<span class="txt"><span class="gs">${esc(t.emptyLine)}</span></span></div>`;
+      list = `<div class="card static">${miniHTML(['shirt'])}<span class="txt"><span class="gs">${esc(app.brain?.() ? t.emptyVoice : t.emptyLine)}</span></span></div>`;
     } else {
       const days = [...new Set(inView.map((x) => x.day))];
       list = days.map((day) => {
@@ -92,7 +93,8 @@ export function createPages(app) {
       const undated = open.filter((r) => !r.promisedDate).length;
       if (undated) list += `<p class="empty-note"><button class="inl" type="button" data-go="orders">${esc(t.noDates(undated))}</button></p>`;
     }
-    $('.scroll', root).innerHTML = `<header>
+    $('.scroll', root).innerHTML = `<header class="hm-head">
+        <button class="icon-btn hm-shop" type="button" data-go="shop" aria-label="${esc(t.nav.shop)}">${IC.shop}</button>
         <p class="date">${esc(dateLine)}</p>
         <p class="shopname">${esc(app.shopName())}</p>
         <h1 class="home-hl"><span>${esc(head[0])}</span><em>${esc(head[1])}</em></h1>
@@ -141,7 +143,7 @@ export function createPages(app) {
   function searchMatch(r, q) {
     q = q.trim().toLowerCase();
     if (!q) return true;
-    if ((r.customer?.name || '').toLowerCase().includes(q)) return true;
+    if (matches(r.customer?.name || '', q)) return true;
     const d = q.replace(/\D/g, '');
     if (d && /^[\d\s#+-]+$/.test(q)) return pad(r.serial).includes(d) || String(r.serial) === d || phoneMatches(r.customer?.phone, q);
     return false;
@@ -348,7 +350,7 @@ export function createPages(app) {
     for (const ch of String(key || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
     return AV[h % AV.length];
   }
-  const avatarHTML = (c) => `<span class="cu-av" style="background:${avColour(c.phone || c.name)}" aria-hidden="true"><span lang="${/[ऀ-ॿ]/.test(c.name || '') ? 'hi' : 'en'}">${esc(initialsOf(c.name, c.phone))}</span></span>`;
+  const avatarHTML = (c) => `<span class="cu-av" style="background:${avColour(c.phone || c.name)}" aria-hidden="true"><span lang="${/[ऀ-ॿ]/.test(shown(c.name || '', app.isHi() ? 'hi' : 'en')) ? 'hi' : 'en'}">${esc(initialsOf(shown(c.name || '', app.isHi() ? 'hi' : 'en'), c.phone))}</span></span>`;
   const cardsOfPhone = (phone) => app.cards().filter((r) => r.customer?.phone === phone)
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || (b.serial ?? 0) - (a.serial ?? 0));
   const garmentNamesOf = (rec) => [...new Set(core.itemsOf(rec).map((it) => app.garmentLabel(it.garment)))].join(', ');
@@ -363,7 +365,7 @@ export function createPages(app) {
   function custMatch(c, q) {
     q = q.trim().toLowerCase();
     if (!q) return true;
-    if ((c.name || '').toLowerCase().includes(q)) return true;
+    if (matches(c.name || '', q)) return true;
     const d = digitsOf(q);
     return d.length >= 2 && /^[\d\s+-]+$/.test(q) && c.phone.includes(d);
   }
@@ -614,6 +616,7 @@ export function createPages(app) {
   function fitSign(svg, name) {
     const el = $('.sh-sign', svg);
     if (!el) return;
+    name = shown(name, L()); // in the app's script when a form is known (../forms.js)
     const MAX = 136; const BIG = 18; const SMALL = 12;
     el.textContent = name;
     el.style.fontSize = `${BIG}px`;
@@ -670,6 +673,7 @@ export function createPages(app) {
         ${row('upi', IC.rupee, t.rowUpi, s.upiId || t.addV, ' aria-haspopup="dialog"')}
         ${row('lang', IC.globe, t.rowLang, app.isHi() ? 'हिंदी' : 'English', ` aria-label="${esc(`${t.rowLang}: ${app.isHi() ? 'हिंदी' : 'English'}. ${nextLang}`)}"`)}
         ${row('read', IC.speaker, t.rowRead, app.readBack() ? t.onV : t.offV, ` role="switch" aria-checked="${app.readBack()}" aria-label="${esc(t.readBackLabel)}"`)}
+        ${app.brain?.() ? row('brain', '<svg class="ri" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2.6l2.2-4.6 3 9.6 3.2-12 2.8 10.4 1.8-3.4H21"/></svg>', t.rowBrain, t.brainV[app.brain()], ` aria-label="${esc(`${t.brainLabel}: ${t.brainV[app.brain()]}`)}"`) : ''}
       </div>
       ${failed ? `<p class="sh-sync">${esc(t.backupFailed(failed))}</p>` : ''}
       <p class="sh-outw"><button class="sh-out" type="button" data-sact="out">${esc(t.signOut)}</button></p>`;
@@ -681,6 +685,7 @@ export function createPages(app) {
       else if (a === 'upi') upiSheet();
       else if (a === 'lang') app.cycleLang();
       else if (a === 'read') { app.setReadBack(!app.readBack()); shop(); $('[data-sact="read"]', scroll)?.focus({ preventScroll: true }); }
+      else if (a === 'brain') { app.cycleBrain(); shop(); $('[data-sact="brain"]', scroll)?.focus({ preventScroll: true }); }
       else if (a === 'out') askSignOut(waiting);
     };
     app.refreshShop?.();

@@ -411,7 +411,7 @@ export function createWrapView(root, app) {
       return;
     }
     pill.wave(false);
-    if (!words) { restPill(); return; }
+    if (!words) { restPill(); return false; }
     const acts = core.parseWrap(words, { garments: items().map((it) => it.garment), qty: items().map((it) => it.qty), now: new Date() });
     if (acts.length) {
       S.used = true;
@@ -438,6 +438,7 @@ export function createWrapView(root, app) {
     clearTimeout(quietTimer);
     quietTimer = setTimeout(() => { if (!lastLost) restPill(); }, 2600);
     armFold();
+    return acts.length > 0; // voice mode: whether the words were understood here
   }
   // A tap anywhere on the page (a price, a day, the note, the phone) or Escape folds the pill.
   scroll.addEventListener('pointerdown', () => { if (pill.expanded) contract(); });
@@ -496,5 +497,14 @@ export function createWrapView(root, app) {
       root.classList.add('is-sent');
     },
     get sent() { return S.sent; },
+    /** Voice mode: a send with no number shows the phone box, as a tap on Send does. */
+    wantPhone() { want('phone'); },
+    /** Voice mode: the number said, put in the box and on the card. */
+    setPhone(d) {
+      S.showPhone = true;
+      $('#wu-ph', root).value = prettyPhone(d);
+      app.apply([{ type: 'customer', phone: d }]);
+      render();
+    },
   };
 }

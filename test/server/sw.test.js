@@ -132,5 +132,5 @@ test('customer host: the tailor app at /shop opens offline; "/" (the customer ap
 });
 
 test('a new version name, so phones drop the old shell', () => {
-  assert.match(SRC, /const VERSION = 'tapetalk-shell-3';/);
+  assert.match(SRC, /const VERSION = 'tapetalk-shell-9';/);
 });

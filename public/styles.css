@@ -549,20 +549,6 @@ ul, ol { list-style: none; }
 .ed-ok { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; margin-left: 2px; }
 .ed-ok svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ---------- the pocket screen: black, one number, one pill ---------- */
-.pocket { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-  padding: calc(var(--sat) + 40px) 24px calc(var(--sab) + 40px); background: #000; color: #f4efe4;
-  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.pocket-on { overflow: hidden; }
-.pocket-state { font-size: 1rem; color: #9b9486; text-align: center; }
-.pocket-last { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.pocket-field { font-size: 1.5rem; color: #c8c0b0; }
-.pocket-num { font-family: var(--serif); font-weight: 700; font-size: min(42vw, 260px); line-height: 1; font-variant-numeric: tabular-nums; }
-.pocket-pill { position: relative; overflow: hidden; min-height: 56px; padding: 0 24px; border-radius: 28px; background: #1c1a17; color: #f4efe4; border: 1.5px solid #5b564d; font-size: 1rem; font-weight: 600; touch-action: none; }
-.pocket-fill { position: absolute; inset: 0; background: var(--sun); transform: scaleX(0); transform-origin: left; opacity: .35; }
-.pocket-pill.is-holding .pocket-fill { transform: scaleX(1); transition: transform 2s linear; }
-.pocket-pill-text { position: relative; }
-
 /* ---------- small and short phones ---------- */
 @container (max-height: 700px) {
   .hero img { height: calc(100% + 40px); }
@@ -769,7 +755,7 @@ ul, ol { list-style: none; }
 .ot-pill:active { transform: scale(.97); }
 .ot-pill .lines { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
 .ot-pill .dn { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.ot-pill .pl { overflow: hidden; text-overflow: ellipsis; }
+.ot-pill .pl { overflow: hidden; text-overflow: ellipsis; line-height: 1.5; } /* tall enough for Hindi matras */
 .ot-pill.set { background: var(--ink); border-color: var(--ink); color: #fff; padding-left: 16px; }
 .ot-pill.set .lines { display: none; }
 .ot-cnt { font: 400 clamp(.9375rem, 4.1cqi, 1rem)/1.2 var(--ui); color: var(--faint); white-space: nowrap; }
@@ -1139,3 +1125,90 @@ ul, ol { list-style: none; }
   .od-stage { flex-basis: 260px; min-height: 260px; }
   .od-lab { height: 25px; padding: 0 9px; font-size: .8125rem; line-height: 25px; }
 }
+
+/* ---------- voice mode: the round wave button is the one voice control (public/voice/driver.js) ---------- */
+/* The same button off the bottom bar: bottom centre, or where the voice pill's mic sits. */
+.mid.vfloat { position: absolute; z-index: 41; left: 50%; translate: -50% 0; bottom: var(--navb); box-shadow: 0 10px 22px -12px rgba(20, 12, 8, .6); }
+.mid.vfloat.at { translate: none; }
+#nav .vbtn { position: relative; }
+.vbtn::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; pointer-events: none; opacity: 0; }
+/* listening: a soft orange ring going out */
+.vbtn[data-v="listening"]::after { inset: 0; border: 2.5px solid var(--orange); animation: ring 1.4s ease-out infinite; }
+/* thinking: a turning gradient ring */
+.vbtn[data-v="thinking"]::after { opacity: 1; background: conic-gradient(#747FFF, #F26FA3, #FF5A0A, rgba(255, 90, 10, 0) 78%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); animation: vdSpin .8s linear infinite; }
+@keyframes vdSpin { to { transform: rotate(1turn); } }
+/* speaking: the wave itself moves */
+.vbtn[data-v="speaking"] { background: #2d211b; }
+.vbtn[data-v="speaking"] svg { animation: vdWave .42s ease-in-out infinite alternate; transform-origin: center; }
+@keyframes vdWave { from { transform: scaleY(.55); } to { transform: scaleY(1.25); } }
+@media (prefers-reduced-motion: reduce) { .vbtn::after, .vbtn svg { animation: none !important; } }
+/* One small strip above the button: what the app said (up to two lines), what it heard, who answered
+   and how fast. It is never taller than --vs-h, so the band kept for it below always fits it. */
+.vstrip { position: absolute; z-index: 41; left: 50%; translate: -50% 0; box-sizing: border-box; width: max-content; max-width: calc(100% - 2 * var(--pad)); max-height: var(--vs-h);
+  padding: 6px 14px; border-radius: 14px; overflow: hidden;
+  background: rgba(255, 252, 248, .97); box-shadow: var(--shadow-card); border: 1px solid var(--line); font: 500 .8125rem/1.35 var(--ui); color: var(--muted);
+  display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; pointer-events: none; animation: vlIn .2s ease-out; }
+.vstrip span { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vstrip .vs-said { color: var(--ink); font-weight: 600; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; text-wrap: balance; }
+/* Devanagari needs taller lines, or the matras above the letters are cut off. */
+.hi .vstrip { font-family: var(--deva), var(--ui); line-height: 1.5; padding-top: 5px; padding-bottom: 5px; }
+.vstrip .vs-heard i { font-style: normal; color: var(--orange); font-size: .75rem; font-weight: 600; margin-left: 4px; }
+@keyframes vlIn { from { opacity: 0; transform: translateY(4px); } }
+/* While voice mode exists there is no second mic anywhere. */
+.has-voice .mic { display: none; }
+/* The wave button sits where the voice pill's mic was: that place is the wave's size, so the words
+   beside it start clear of it (and of its ring). */
+.has-voice .vmic { visibility: hidden; width: clamp(56px, 15.2cqi, 60px); height: clamp(56px, 15.2cqi, 60px); }
+.has-voice .vmid, .has-voice .wu-bot .vmid { margin-left: 16px; }
+
+/* ---------- voice mode layout: the strip's own band ----------
+   One rule on every screen: the strip has a band of its own directly above the row that holds the
+   voice button (the bottom bar, the size bar, the wrap-up row, or the button above an action row), and
+   the page ends above that band, so the strip never covers a control or a line of the page.
+     --vs-h     the strip at its tallest (two lines said, one line heard; Hindi lines are taller)
+     --vs-room  the band kept for it while voice mode is on: --vs-h plus a 10px gap on each side
+     --vb-room  room for the round button itself, on screens where it stands on its own above the
+                screen's main button (order, customer). Where the button sits on each screen is set in
+                place() in public/voice/driver.js; when it moves (docked into the main button), change
+                that screen's --vb-room here and nothing else. */
+#app { --vs-h: 78px; --vs-room: 0px; --vb-room: 0px; }
+.voice-on #app { --vs-room: calc(var(--vs-h) + 20px); }
+.has-voice #scr-order, .has-voice #scr-customer { --vb-room: var(--vd-up, calc(clamp(56px, 15.2cqi, 60px) + 14px)); }
+/* pages with the bottom bar (Home, Orders, Customers, My shop): the last row ends above the band */
+.voice-on .scroll { padding-bottom: calc(var(--navb) + var(--navh) + 22px + var(--vs-room)); }
+.voice-on .empty-home .scroll { padding-bottom: calc(var(--navb) + var(--navh) + clamp(40px, 8cqh, 72px) + var(--vs-room)); }
+.voice-on .scr.nonav .scroll { padding-bottom: calc(var(--sab) + 40px + var(--vs-room)); }
+/* PIN: the band sits between the dots (and their message) and the keypad, so keys 1-3 stay clear */
+.voice-on .p-pin { margin-bottom: var(--vs-room); }
+/* Measure: the drawing ends above the band over the size bar */
+.voice-on #scr-measure .vbox { margin-top: var(--vs-room); }
+/* Wrap-up: the band sits right above the row with the button, under the phone box when it shows */
+.voice-on .wu-bot { pointer-events: none; }
+.voice-on .wu-bot > * { pointer-events: auto; }
+.voice-on .wu-bot .wu-row { margin-top: calc(var(--vs-room) - 10px); }
+/* Order and customer: the page ends above the round button and the band */
+.has-voice .od-scroll { padding-bottom: calc(var(--bot, 130px) + 26px + var(--vb-room) + var(--vs-room)); }
+.has-voice .od-fade { height: calc(var(--bot, 130px) + 30px + var(--vb-room) + var(--vs-room)); }
+
+/* ---------- the docked voice circle (approved A2a) ----------
+   On a screen whose main action is one wide, solid button at the bottom, the circle sits on that
+   button's top edge: --vd across (72px, the same on every docked screen of both apps), 16px of it sunk
+   into the button, centred, with a plain sharp overlap (no bump, no fillet), the label centred as
+   always. place() in driver.js picks the button, sets --vd and --vd-up (how far the circle stands
+   above the button) and gives the button the same distance from the bottom on every docked screen.
+   The circle is on top, so its tap wins. */
+.mid.vfloat.dock { width: var(--vd, 72px); height: var(--vd, 72px); translate: none; box-shadow: 0 10px 22px -12px rgba(20, 12, 8, .6); }
+.mid.vfloat.dock svg { width: 58%; }
+/* one docked height everywhere, the same as the main .btn, so the circle sits the same on every screen */
+.od-btn.vdocked, .wu-dbtn.vdocked { height: clamp(54px, 7cqh, 60px); }
+/* the circle does not move when the button is pressed, so the button only darkens, it does not shrink */
+.btn.vdocked:active, .od-btn.vdocked:active, .wu-dbtn.vdocked:active { transform: none; }
+/* Every main button keeps its own colour. On a dark button the dark circle keeps its outline with a
+   thin cream ring (the app's background colour), so it reads as a circle sitting on the button. */
+.mid.vfloat.dock { box-shadow: 0 0 0 2px var(--cream), 0 10px 22px -12px rgba(20, 12, 8, .6); }
+
+/* Home: the shop page opens from a small round button level with the date and shop name. */
+.hm-head { position: relative; padding-right: 60px; }
+.hm-shop { position: absolute; top: 0; right: 0; border: 0; background: #fff; color: var(--ink); box-shadow: var(--shadow-card); }
+.hm-shop svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }

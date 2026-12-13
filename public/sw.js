@@ -12,7 +12,7 @@
 // customer door (X-Tapetalk-Door: customer) is never kept, so it can never open half-loaded offline.
 //
 // VERSION names the cache; a new version deletes the old caches when it takes over.
-const VERSION = 'tapetalk-shell-3';
+const VERSION = 'tapetalk-shell-9';
 
 // The tailor app's page addresses, and the key each is kept under.
 const PAGES = { '/': '/', '/index.html': '/', '/shop': '/shop', '/shop/': '/shop' };
@@ -20,11 +20,12 @@ const isCustomerDoor = (res) => res.headers?.get?.('X-Tapetalk-Door') === 'custo
 
 // Files the shell needs to open with no connection, fetched once at install.
 const SHELL = [
-  '/', '/shop', '/styles.css', '/app.js', '/speech.js', '/flat.js', '/pcm-worklet.js', '/manifest.webmanifest',
+  '/', '/shop', '/styles.css', '/app.js', '/speech.js', '/flat.js', '/forms.js', '/pcm-worklet.js', '/manifest.webmanifest',
   '/favicon.svg', '/icon.svg', '/img/hero.webp', '/img/logo.svg', '/img/icon-192.png', '/img/icon-512.png',
   '/tailor/art.js', '/tailor/auth.js', '/tailor/clips.js', '/tailor/entry.js', '/tailor/measure-view.js',
-  '/tailor/pages.js', '/tailor/pocket.js', '/tailor/slip.js', '/tailor/store.js', '/tailor/sync.js',
+  '/tailor/pages.js', '/tailor/slip.js', '/tailor/store.js', '/tailor/sync.js',
   '/tailor/ui.js', '/tailor/voice-pill.js', '/tailor/words.js', '/tailor/wrap-view.js', '/vendor/qr.js',
+  '/voice/driver.js', '/voice/actions.js', '/voice/say.js', '/voice/noise.js',
   '/core/card.js', '/core/dates.js', '/core/echo.js', '/core/garments.js', '/core/message.js',
   '/core/mishear.js', '/core/numbers.js', '/core/order.js', '/core/parse.js', '/core/pcm.js',
   '/core/phonewords.js', '/core/session.js', '/core/settle.js', '/core/speakplan.js',

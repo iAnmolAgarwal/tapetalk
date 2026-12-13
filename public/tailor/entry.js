@@ -233,6 +233,8 @@ export function createEntry(app) {
     };
     ctl.reset = () => { clearInterval(timer); left = 0; state = ''; shown = null; inputs.forEach((i) => { i.value = ''; }); render(); };
     ctl.focus = () => inputs[0].focus({ preventScroll: true });
+    // A code said aloud (voice mode): fill the boxes and check it.
+    ctl.fill = (d) => { inputs.forEach((inp, i) => { inp.value = d[i] || ''; }); if (state && state !== 'ok') state = ''; ctl.check(); };
     rs.addEventListener('click', async () => {
       const r = await ctl.send(phone);
       if (r.ok) { state = 'resent'; render(); ctl.focus(); } else { state = 'error'; extra = errorWords(r.err); render(); }
@@ -300,6 +302,7 @@ export function createEntry(app) {
       refresh();
       scr.classList.toggle('c-done', n === 6);
       if (n === 6) sign();
+      app.stepChanged?.();
     }
     function refresh() {
       const t = T();
@@ -402,6 +405,26 @@ export function createEntry(app) {
         setTimeout(() => field('name').focus({ preventScroll: true }), 80);
       },
       refresh,
+      // Voice mode: which step is showing, and a value said for it (as if typed, then Next).
+      voice: {
+        get step() { return step; },
+        fill(f, v) {
+          if (f === 'code') { if (step === 4) code.fill(String(v)); return; }
+          if (f === 'pin') {
+            if (step !== 5) return;
+            pins.forEach((p, i) => { p.value = String(v)[i] || ''; });
+            go();
+            return;
+          }
+          if (f === 'next') { go(); return; }
+          const inp = field(f);
+          if (!inp) return;
+          inp.value = f === 'phone' ? prettyPhone(v) : String(v);
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          go();
+        },
+        back() { $('[data-act="back"]', scr).click(); },
+      },
     };
   })();
 
@@ -440,6 +463,7 @@ export function createEntry(app) {
         el.classList.toggle('back', on && dir < 0);
       });
       render();
+      app.stepChanged?.();
     };
     phone.addEventListener('input', () => { fmtPhone(phone); phState = ''; render(); });
     phone.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); btn.click(); } });
@@ -481,6 +505,13 @@ export function createEntry(app) {
         setTimeout(() => phone.focus({ preventScroll: true }), 80);
       },
       refresh: render,
+      voice: {
+        get step() { return mode; },
+        fill(f, v) {
+          if (f === 'phone' && mode === 'phone') { phone.value = prettyPhone(v); phState = ''; render(); btn.click(); }
+          if (f === 'code' && mode === 'code') code.fill(String(v));
+        },
+      },
     };
   })();
 
@@ -582,6 +613,10 @@ export function createEntry(app) {
       openLock() { mode = 'lock'; signin = null; prepare(); app.go('p'); setTimeout(() => scr.focus({ preventScroll: true }), 60); },
       openSignIn(v) { mode = 'signin'; signin = v; prepare(); app.go('p'); setTimeout(() => scr.focus({ preventScroll: true }), 60); },
       refresh: render,
+      voice: {
+        get step() { return mode; },
+        fill(f, v) { if (f !== 'pin') return; pin = ''; for (const k of String(v).slice(0, 6)) press(k); },
+      },
     };
   })();
 
@@ -604,6 +639,8 @@ export function createEntry(app) {
     lock: () => P.openLock(),
     refresh,
     playSplash,
+    // Voice mode: the create, sign-in and PIN screens' steps and inputs.
+    voice: { c: C.voice, s: S.voice, p: P.voice, welcome: (a) => (a === 'create' ? C.open() : S.open()) },
   };
 }
 

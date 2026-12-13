@@ -14,12 +14,15 @@ import { createCustomerLinks } from './customer-links.js';
 import { createCustomerSessions } from './customer-auth.js';
 import { doorFor, pageFor, parseHosts } from './doors.js';
 import { createShops } from './shops.js';
+import { createForms } from './forms.js';
 import { createCodes } from './codes.js';
 import { createCodeSender } from './code-sender.js';
 import { matchRoute } from './routes.js';
 import { createStatic } from './static.js';
 import { HttpError } from './validate.js';
 import { handleTranscribe, handleSpeechToken, createTranscribeState } from './transcribe.js';
+import { agentSettings, createAgent, VOICE_LIMITS } from './agent.js';
+import { createTts } from './tts.js';
 
 const MAX_BODY = 100 * 1024;
 // Speech requests one shop may make per day once the speech routes need a session.
@@ -36,6 +39,7 @@ export function loadConfig(env = process.env) {
     dataDir: resolve(env.DATA_DIR || './data'),
     shopName: env.SHOP_NAME || 'tapetalk',
     elevenLabsKey: env.ELEVENLABS_API_KEY || '',
+    openaiKey: env.OPENAI_API_KEY || '',
     elevenLabsBaseUrl: env.ELEVENLABS_BASE_URL || '',
     elevenLabsRealtimeModel: env.ELEVENLABS_REALTIME_MODEL || '',
     transcribeDailyLimit: Number(env.TRANSCRIBE_DAILY_LIMIT) > 0 ? Number(env.TRANSCRIBE_DAILY_LIMIT) : 20000,
@@ -71,6 +75,10 @@ export function loadConfig(env = process.env) {
     // Host names that open the customer app at "/" (comma-separated). Every other host opens
     // the tailor app at "/"; see src/server/doors.js.
     customerHosts: parseHosts(env.CUSTOMER_HOST),
+    // The voice agent (src/server/agent.js): AGENT_PROVIDER, AGENT_MODEL, VOICE_AGENT=off and
+    // the model keys. With no key it is off. Spoken replies use ELEVENLABS_API_KEY and TTS_VOICE_ID.
+    agent: agentSettings(env),
+    ttsVoiceId: env.TTS_VOICE_ID || '',
   };
 }
 
@@ -212,6 +220,20 @@ export function createApp(config = loadConfig()) {
     customerLinks: createCustomerLinks({ db: store.db, links, cards, shops, community, config, now }),
     customerSessions: createCustomerSessions(store.db, vault, now),
   };
+  // English and Hindi display forms of names, places and notes (forms.js). Off with no model key.
+  app.forms = createForms(store.db, vault, {
+    settings: config.agent ?? {}, fetch: config.formsFetch, now, log: (line) => console.log(line),
+  });
+  // Existing rows get their forms in the background, a little after start. Safe to run again.
+  if (app.forms.on && config.formsBackfill !== false) {
+    setTimeout(async () => {
+      const t0 = Date.now();
+      const n = app.forms.backfill({ cards });
+      await app.forms.idle();
+      const st = app.forms.stats;
+      console.log(`forms: backfill looked at ${n} strings, made ${st.made}, failed ${st.failed}, ${st.calls} model calls, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    }, 1500).unref();
+  }
   // Ratings from before the three-part rating: copied into order_ratings once.
   if (!store.db.prepare("SELECT 1 FROM kv WHERE key = 'ratings_backfilled'").get()) {
     community.backfillRatings(() => cards.all());
@@ -219,12 +241,14 @@ export function createApp(config = loadConfig()) {
   }
   const customerHosts = config.customerHosts ?? parseHosts('');
   const speechCap = createSpeechCaps(now);
+  const voiceLimiter = createLimiter({ ...VOICE_LIMITS, ...config.voiceLimits }, now);
   const housekeeping = () => {
     app.shops.removeExpired();
     app.sessions.purgeExpired();
     app.customerSessions.purgeExpired();
     app.limiter.sweep();
     app.codes.sweep();
+    voiceLimiter.sweep();
   };
   housekeeping();
   const timer = setInterval(housekeeping, HOUR);
@@ -243,6 +267,23 @@ export function createApp(config = loadConfig()) {
   });
 
   const transcribeState = createTranscribeState();
+
+  // Voice agent and spoken replies. Entry screens (before sign-in) answer without a session
+  // under a tight per-network limit; the rest follow the speech rules above.
+  const voiceGate = (req, appName) => {
+    if (appName === 'customer') {
+      if (!config.openSpeech && !app.customerSessions.customerFor(req)) throw new HttpError(401, 'Sign in first');
+      return;
+    }
+    speechGate(req);
+  };
+  const agent = createAgent({ settings: config.agent, fetch: config.agentFetch, now, limiter: voiceLimiter, gate: voiceGate });
+  const tts = createTts({
+    key: config.elevenLabsKey, voiceId: config.ttsVoiceId, baseUrl: config.ttsBaseUrl, fetch: config.ttsFetch, limiter: voiceLimiter,
+    cacheDir: join(config.dataDir, 'tts-cache'), diskFiles: config.ttsDiskFiles,
+    gate: (req) => { if (!config.openSpeech && !app.sessions.shopFor(req) && !app.customerSessions.customerFor(req)) throw new HttpError(401, 'Sign in first'); },
+  });
+  config.voiceAgent = agent.on;
 
   const server = createServer(async (req, res) => {
     try {
@@ -275,6 +316,20 @@ export function createApp(config = loadConfig()) {
         speechGate(req);
         const [status, payload] = await handleSpeechToken(req, url, config, transcribeState);
         return sendJson(res, status, payload);
+      }
+
+      // Always 200 with the agent's answer shape; see agent.js.
+      if (url.pathname === '/api/agent') {
+        if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
+        const body = await readBody(req, 8 * 1024).catch(() => null);
+        // Names and notes in the state go in the app's language (forms.js), for the spoken reply.
+        if (body && typeof body === 'object' && body.state && app.forms.on) body.state = app.forms.localize(body.state, body.lang);
+        return sendJson(res, 200, await agent.handle(req, body));
+      }
+
+      if (url.pathname === '/api/tts') {
+        if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
+        return await tts.handle(req, res, await readBody(req, 4 * 1024));
       }
 
       if (url.pathname.startsWith('/api/')) {

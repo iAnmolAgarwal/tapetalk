@@ -21,6 +21,14 @@ services:
       - CODE_PROVIDER
       - DEMO_PAGE
       - CLIENT_LOG
+      # Voice agent and spoken replies (see the README's "Voice agent" part)
+      - ANTHROPIC_API_KEY
+      - OPENAI_API_KEY
+      - GEMINI_API_KEY
+      - AGENT_PROVIDER
+      - AGENT_MODEL
+      - VOICE_AGENT
+      - TTS_VOICE_ID
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]

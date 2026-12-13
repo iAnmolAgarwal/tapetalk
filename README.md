@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://tapetalk-shop.duckdns.org"><img src="https://img.shields.io/badge/live-tailor%20app-FF5A0A" alt="Live tailor app"></a>
   <a href="https://tapetalk.duckdns.org"><img src="https://img.shields.io/badge/live-customer%20app-FF5A0A" alt="Live customer app"></a>
-  <img src="https://img.shields.io/badge/tests-684%20passing-4B5563" alt="684 tests pass">
+  <img src="https://img.shields.io/badge/tests-796%20passing-4B5563" alt="796 tests pass">
   <img src="https://img.shields.io/badge/npm%20dependencies-0-111827" alt="No npm dependencies">
   <img src="https://img.shields.io/badge/starts%20with-docker%20compose%20up-2563EB" alt="Starts with docker compose up">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-all%20rights%20reserved-9CA3AF" alt="All rights reserved"></a>
@@ -230,11 +230,11 @@ flowchart LR
 
 ## Quality
 
-- 684 tests on Node's built-in test runner, in 55 files under [`test/`](test). Run them with `npm test`. They cover:
+- 796 tests on Node's built-in test runner, in 64 files under [`test/`](test). Run them with `npm test`. They cover:
   - numbers in English and Hindi in both scripts, mishearings, dates, the transcript replay with pauses and rewrites, and the wrap-up sentences;
   - read-back timing, the echo guard and the order and money rules behind the tailor's screens;
   - the API, sign-in, codes and lockout, both doors, receipt links, the customer's orders and sizes, ratings and ranking, and Find a tailor;
-  - backup and sync between phones, the offline worker, encryption, and the speech routes (daily limit, no key, a failing upstream service), plus the sample-data tool.
+  - backup and sync between phones, the offline worker, encryption, and the speech routes (daily limit, no key, a failing upstream service), the voice agent and spoken replies, plus the sample-data and demo-seed tools.
 - Some checks guard what must never happen:
   - one shop cannot read, change or delete another shop's cards;
   - no public route returns a phone number, a name or a size;
@@ -281,8 +281,23 @@ npm test         # node --test test/
 | `SMS_API_KEY` | empty | Read for the `sms` placeholder; nothing uses it yet |
 | `DEMO_PAGE` | empty | `1`: turns on `/demo`, a page that makes a demo shop with one tap. A demo shop starts with sample orders and is removed after 48 hours |
 | `CLIENT_LOG` | empty | `1`: the phone sends trace lines to the server log, for testing on a real phone |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | empty | Optional. Any one turns on the voice agent (`/api/agent`). With more than one, the second is tried once when the first fails |
+| `AGENT_PROVIDER` | first key set: `anthropic`, then `openai`, then `gemini` | Optional. Which language model service the voice agent uses |
+| `AGENT_MODEL` | `claude-sonnet-5-5` / `gpt-5.4-mini` / `gemini-2.5-flash` | Optional. The model name for that service |
+| `VOICE_AGENT` | empty | `off`: the voice agent is off even with a key; the app behaves as it does without one |
+| `TTS_VOICE_ID` | `3b8fXc91YHS1i2DYAlBQ` (Laura) | Optional. ElevenLabs voice for spoken replies (`/api/tts`, needs `ELEVENLABS_API_KEY`) |
 
-With Docker, set a variable in your shell first, for example `ELEVENLABS_API_KEY=... docker compose up`. `docker-compose.yml` passes these to the container only when they are set: `ELEVENLABS_API_KEY`, `ELEVENLABS_REALTIME_MODEL`, `TRANSCRIBE_DAILY_LIMIT`, `SHOP_NAME`, `DATA_KEY`, `PUBLIC_URL`, `LEGACY_OPEN_ROUTES`, `MANUAL_LINKS`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `DEMO_PAGE` and `CLIENT_LOG`. The data is kept in the `tape-talk-data` volume.
+With Docker, set a variable in your shell first, for example `ELEVENLABS_API_KEY=... docker compose up`. `docker-compose.yml` passes these to the container only when they are set: `ELEVENLABS_API_KEY`, `ELEVENLABS_REALTIME_MODEL`, `TRANSCRIBE_DAILY_LIMIT`, `SHOP_NAME`, `DATA_KEY`, `PUBLIC_URL`, `LEGACY_OPEN_ROUTES`, `MANUAL_LINKS`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `DEMO_PAGE`, `CLIENT_LOG` and the voice agent's `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `AGENT_PROVIDER`, `AGENT_MODEL`, `VOICE_AGENT` and `TTS_VOICE_ID`. The data is kept in the `tape-talk-data` volume.
+
+</details>
+
+<details>
+<summary><b>Voice agent</b></summary>
+<br>
+
+The phone's parser handles most speech by itself. A line it cannot place goes to `POST /api/agent` with `{ app, screen, step, state, transcript, lang, parser }`. The server (`src/server/agent.js`) picks the actions that screen may use from its own whitelist (the phone never sends it), asks a language model with a 2.2 second limit (and a second service, if its key is set, for 1.5 seconds more), and checks the answer: unknown actions, unknown measurement names, numbers outside a sane range and anything past 6 actions are dropped, and `say` is cut to 120 characters. The reply is Hindi when the line has Devanagari or `lang` is `hi`. Receipts, payment, sign out, calls and status changes that message the customer come back with `confirm: true`, so the phone asks first. PIN steps never reach a model (`source: "local"`). On a timeout, a bad answer or an error the answer is `source: "fallback"` with a short "please say that again". An optional `turn` number in the request comes back in the answer. On the Measure screen, `state.asking` names the field being asked: a bare number fills it, `skip_field` and `repeat_question` answer "skip" and "repeat", and `say` stays empty for plain measurements (the app speaks its own line). Spoken replies (`/api/tts`) are kept in `DATA_DIR/tts-cache` (about 2,000 clips, oldest dropped). `source` is also `off`, `limited` (too many calls from one network) or `denied` (sign in first).
+
+`node test/scripts/agent-run.mjs http://localhost:3000` posts 40 typed lines to a running server and prints the score and timings.
 
 </details>
 
@@ -293,7 +308,9 @@ With Docker, set a variable in your shell first, for example `ELEVENLABS_API_KEY
 | Method and path | Who may call it | Returns |
 |---|---|---|
 | `GET /api/health` | anyone | `{ ok: true }` |
-| `GET /api/config` | anyone | Which speech engine is on, how codes are delivered, and the receipt-link mode |
+| `GET /api/config` | anyone | Which speech engine is on, how codes are delivered, and the receipt-link mode; `voiceAgent: true` when the voice agent answers (left out when it is off) |
+| `POST /api/agent` | anyone on the sign-up, sign-in and PIN screens (tight limit per network); elsewhere the same rules as speech | Always 200: `{ say, lang, actions, confirm, source, provider?, ms }` for one spoken line on one screen. See "Voice agent" below |
+| `POST /api/tts` | same rules as speech | `{ text, lang }` (text up to 200 characters) streamed back as `audio/mpeg`; 503 when no ElevenLabs key is set |
 | `POST /api/auth/code`, `POST /api/auth/verify` | anyone | A one-time code for a phone number, then a short-lived token for creating a shop or signing in |
 | `POST /api/shops`, `POST /api/shops/login`, `POST /api/shops/logout` | anyone | Creates a shop or signs in (code token and PIN), and sets the `tt_shop` cookie; or signs out |
 | `GET /api/shop/me`, `PUT /api/shop/me` | signed-in shop | The shop, or a change to its details, such as name, area and UPI ID |

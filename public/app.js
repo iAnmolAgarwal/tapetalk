@@ -11,7 +11,6 @@
 // (tailor/store) and backed up to the shop's server (tailor/sync).
 import { createListener, speechSupported, streamSupported, setTrace } from './speech.js';
 import { unlock as unlockAudio, load as loadClips, createPlayer, revive as reviveAudio, played as clipsPlayed } from './tailor/clips.js';
-import { createPocket } from './tailor/pocket.js';
 import { formatValue } from './flat.js';
 import { openStore } from './tailor/store.js';
 import { createSync } from './tailor/sync.js';
@@ -23,6 +22,8 @@ import { renderCard } from './tailor/slip.js';
 import { createEntry, playSplash } from './tailor/entry.js';
 import { createPages } from './tailor/pages.js';
 import { createMeasureView } from './tailor/measure-view.js';
+import { startVoice } from './voice/driver.js';
+import { watchDom, swapDom, askForms, matches as matchForms, variants as formVariants, shown as shownForm } from './forms.js';
 
 // Small settings of this browser (language, earphones, the day the PIN was last entered).
 const local = {
@@ -33,6 +34,7 @@ const local = {
 /* ---------- language: one at a time; the pill cycles ---------- */
 let lang = (local.get('tt.lang') || '').startsWith('hi') ? 'hi' : 'en';
 const hi = () => lang === 'hi';
+watchDom(document.body, () => lang);
 const T = () => WORDS[lang];
 const speechLang = () => LANGS.find((l) => l.code === lang).speech;
 const clipLang = () => lang;
@@ -61,12 +63,11 @@ let confirmSig = null; // a card with odd values is saved only when Done is aske
 let doneAsked = null; // "done" with sizes still missing: a second "done" finishes
 let session = null;
 let player = null;
-let pocket = null;
 let settle = null;
 let settleTimer = null;
-let pocketTimer = null;
 let idleTimer = null;
 let resumeTimer = null;
+let voice = null; // voice mode (public/voice/driver.js), when the server has it on
 let draftTimer = null;
 let hearTimer = null;
 let earphones = local.get('tt.earphones') !== 'off';
@@ -88,7 +89,6 @@ let who = null;
 let wview = null;
 let wrapFrom = 'measure'; // where the wrap-up's back arrow goes: 'measure' or 'order'
 const photoCache = new Map(); // cloth photos fetched from the server, by id
-const POCKET_AFTER_MS = 5000;
 const IDLE_AFTER_SAVE_MS = 20_000;
 const LOUDSPEAKER_TAIL_MS = 150;
 
@@ -153,12 +153,14 @@ function setLang(next, { fade = false } = {}) {
     document.documentElement.lang = lang;
     document.body.classList.toggle('hi', hi());
     listener?.setLang(speechLang());
+    voice?.langChanged(lang);
     if (player) loadClips(clipLang());
     applyWords();
     renderNav();
     entry?.refresh();
     who?.refresh();
     renderScreen();
+    try { swapDom(document.body, lang); } catch { /* display only */ }
   };
   if (!fade || reduced()) { write(); return; }
   document.body.classList.add('swapping');
@@ -200,6 +202,7 @@ function go(name, { back = false } = {}) {
   if (restorable(name)) session_.set('tt.tab', name);
   guardBack();
   if (authWait && !WAIT_SCREENS.has(name)) queueMicrotask(authLost);
+  voice?.screenChanged();
 }
 
 /* ---------- the phone's Back button ---------- */
@@ -278,7 +281,7 @@ function renderNav() {
   for (const b of $$('[data-tab]', nav)) {
     const k = b.dataset.tab;
     b.setAttribute('aria-label', t.nav[k]);
-    if (!b.firstChild) b.innerHTML = k === 'measure' ? markSVG() : IC[k];
+    if (!b.firstChild) b.innerHTML = k === 'voice' ? markSVG() : IC[k];
   }
   for (const b of $$('[data-back]')) if (!b.firstChild) b.innerHTML = IC.back;
 }
@@ -421,6 +424,10 @@ function echoed(text) {
 }
 
 function heardFinal(text) {
+  if (voice?.take(text)) return;
+  heardHere(text);
+}
+function heardHere(text) {
   if (screen === 'wrap') { if (wrapMicOn) wview?.heard(String(text || ''), true); return; }
   if (userPaused) return;
   const t = String(text || '').trim();
@@ -433,6 +440,7 @@ function heardFinal(text) {
 
 function heardInterim(raw) {
   if (!core) return;
+  if (voice?.on && voice.interim(raw)) return;
   if (screen === 'wrap') { if (wrapMicOn) wview?.heard(String(raw || ''), false); return; }
   if (userPaused) return;
   let t = String(raw || '').trim();
@@ -527,7 +535,7 @@ function sayValue(key, value) {
   const idx = Number(i);
   const w = screen === 'measure' && (core.warnings(card) || []).find((x) => x.field === field && x.value === value
     && (Number.isInteger(x.index) ? x.index === idx : idx === core.activeIndex(card)));
-  if (w) notify(hi() ? w.messageHi : w.message);
+  if (w) notify(hi() ? w.messageHi : w.message, '', (l) => (l === 'hi' ? w.messageHi : w.message));
 }
 
 // "kitna baaki": the balance, on screen and in the earphone.
@@ -557,6 +565,9 @@ function speakOut(names, { key = null, field = null, garment = null, value = nul
 function sayNow({ names, key, field, garment, value }) {
   const text = core.captionOf(names, clipLang());
   (globalThis.__said ??= []).push(text); // for checks in a test browser: what was queued
+  // Voice mode: one voice for everything, so the read-back goes through the same speaker.
+  // Voice mode: one voice for everything. A size is confirmed by voice mode's own guided line.
+  if (voice?.readback(text, clipLang(), /^f:|\$|^customer$/.test(String(key || '')))) return;
   player.say(names, { key, text, lang: clipLang(), field, garment, value });
 }
 
@@ -591,7 +602,6 @@ function releaseHeld() {
 }
 
 function onClipStart(item) {
-  if (item.field && pocket) pocket.setLast(fieldLabel(item.garment || card.garment, item.field), item.value);
   // On a loudspeaker the microphone would hear the clip: outgoing audio pauses while it plays.
   clearTimeout(resumeTimer);
   if (!earphones && listener?.on) listener.pause();
@@ -604,9 +614,11 @@ function onClipEnd() {
 }
 
 // A message: in the Measure screen's box, or as a toast elsewhere.
-function notify(msg) {
+// by(l): the whole spoken line in language l, for voice mode when he is speaking the other one.
+function notify(msg, spoken = '', by = null) {
   if (screen === 'measure' && mview) mview.box.warn(msg);
   else toast(msg);
+  voice?.tell(spoken ? `${msg}. ${spoken}` : msg, clipLang(), by);
 }
 
 /* ---------- the draft: kept on the phone after every change ---------- */
@@ -734,7 +746,14 @@ async function save({ quiet = false, silentWarn = false } = {}) {
   if (warns.length && confirmSig !== sig && !silentWarn) {
     confirmSig = sig;
     // Every warning, on screen and in the earphone: "chest four hundred, check".
-    notify(t.checkThese(warns.map((w) => (hi() ? w.messageHi : w.message)).join(' ')));
+    const listOf = (l) => warns.map((w) => (l === 'hi' ? w.messageHi : w.message)).join(' ');
+    if (voice?.on && WORDS.en.v.checkSay) {
+      // Voice mode: one spoken line, "... Say done again to keep it." (no "Tap", no second read-out).
+      if (screen === 'measure' && mview) mview.box.warn(t.checkThese(listOf(lang))); else toast(t.checkThese(listOf(lang)));
+      voice.tell(WORDS[clipLang()].v.checkSay(listOf(clipLang())), clipLang(), (l) => WORDS[l].v.checkSay(listOf(l)));
+      return null;
+    }
+    notify(t.checkThese(warns.map((w) => (hi() ? w.messageHi : w.message)).join(' ')), '', (l) => WORDS[l].checkThese(warns.map((w) => (l === 'hi' ? w.messageHi : w.message)).join(' ')));
     warns.forEach((w, n) => speakOut(speakWarningOf(w), { key: `w:${n}` }));
     return null;
   }
@@ -1053,7 +1072,7 @@ async function finishGarment({ spoken = false } = {}) {
   if (!completeNow()) {
     const missing = fieldsOf(card.garment).filter((f) => typeof card.measurements[f] !== 'number').length;
     const sig = sigOf();
-    if (spoken && doneAsked !== sig) { doneAsked = sig; notify(t.moreToGo(missing)); return; }
+    if (spoken && doneAsked !== sig) { doneAsked = sig; notify(t.moreToGo(missing), t.v.doneAgain, (l) => `${WORDS[l].moreToGo(missing)}. ${WORDS[l].v.doneAgain}`); return; }
   }
   const rec = await save();
   if (!rec) return;
@@ -1080,30 +1099,22 @@ function onAct(s) {
   renderBox(); renderAct();
 }
 
-/* ---------- the measuring loop: mic, pocket screen, pause ---------- */
+/* ---------- the measuring loop: mic, pause ---------- */
 
 // Unlocks audio (this is the tap iPhone needs), loads the clips, opens the mic and the speech
-// socket, and puts the pocket screen up after 5 seconds.
+// socket.
 function startMeasuring() {
   unlockAudio();
   loadClips(clipLang());
   if (!listener?.supported) { setMic('unsupported'); return; }
   if (!listener.on) listener.start();
-  pocket?.keepAwake(true);
-  clearTimeout(pocketTimer);
-  if (matchMedia('(pointer: coarse)').matches) {
-    pocketTimer = setTimeout(() => { if (listener?.on && screen === 'measure') pocket?.show(); }, POCKET_AFTER_MS);
-  }
   guessEarphones();
 }
 
 function stopMeasuring() {
-  clearTimeout(pocketTimer);
   clearTimeout(idleTimer);
   idleTimer = null;
   if (listener?.on) listener.stop();
-  pocket?.hide();
-  pocket?.keepAwake(false);
   hearing(false);
 }
 
@@ -1158,8 +1169,8 @@ function guessEarphones() {
 
 function setMic(state) {
   micState = state;
-  if (pocket?.on) pocket.setState(state === 'listening' ? T().pocket.listening : '');
   if (screen === 'measure') { renderAct(); renderBox(); }
+  if (voice?.on) return;
   if (screen === 'wrap') {
     if (['unsupported', 'denied', 'nomic', 'error'].includes(state)) { wrapMicOn = false; wview?.noSpeech(state); }
     else wview?.micChanged();
@@ -1205,7 +1216,8 @@ function setupWho() {
     q = q.trim().toLowerCase();
     if (!q) return [];
     if (isDigits(q)) { const d = digits(q); return customers.filter((c) => c.phone.includes(d)).slice(0, 4); }
-    return customers.filter((c) => (c.name || '').toLowerCase().startsWith(q) || (c.name || '').toLowerCase().split(/\s+/).some((w) => w.startsWith(q))).slice(0, 4);
+    // The name as saved or either of its forms (forms.js): "Geeta" and "गीता" both find her.
+    return customers.filter((c) => formVariants(c.name || '').some((n) => n.toLowerCase().startsWith(q) || n.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)))).slice(0, 4);
   }
   function mark(name, q) {
     q = q.trim();
@@ -1304,6 +1316,20 @@ function setupWho() {
   function back() { if (W.step === 2) show(1, true); else go('home', { back: true }); }
   return {
     back,
+    // Voice mode: a name or number said for the step showing, as if typed, then Next.
+    voice: {
+      get step() { return W.step; },
+      get kind() { return W.kind; },
+      get typed() { return W.step === 1 ? whoIn.value.trim() : W.typed; },
+      fill(v) {
+        const inp = W.step === 1 ? whoIn : W.kind === 'phone' ? phoneIn : nameIn;
+        inp.value = v;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        $('[data-act="w-next"]', root).click();
+      },
+      skip() { begin(''); },
+      pick(i) { $$('.crow', root)[i]?.click(); },
+    },
     open() {
       whoIn.value = ''; phoneIn.value = ''; nameIn.value = '';
       renderList();
@@ -1327,7 +1353,8 @@ function openWho() { who.open(); }
 /* ---------- filling a field by voice (shop name, area, phone number, customer name) ---------- */
 
 let dictation = null;
-const canDictate = () => Boolean(speechSupported || (config?.speech === 'elevenlabs' && streamSupported));
+// With voice mode the one wave button covers every field, so the per-field mics step aside.
+const canDictate = () => !voice && Boolean(speechSupported || (config?.speech === 'elevenlabs' && streamSupported));
 // phone: the field takes a phone number. The words heard fill it as digits while the tailor speaks;
 // at ten digits listening stops and `next` gets the focus. Words with no digit leave the field as it was.
 function dictate({ input, btn, help, helpKey = 'c.mic', listenKey = 'c.listen', failKey = 'c.noMic', phone = false, next = null }) {
@@ -1502,8 +1529,24 @@ async function refreshCards() {
   if (!db) return;
   allCards = await db.allCards();
   customers = core.customersFrom(allCards);
+  wantForms();
   db.replaceCustomers(customers).catch(() => {});
   if (currentRec) currentRec = allCards.find((c) => c.id === currentRec.id) ?? currentRec;
+}
+
+// Names, places and notes people typed, shown in the app's language (forms.js). The server
+// makes missing forms in the background, so it is asked again a little later.
+let formsTimer = null;
+function wantForms(again = 2) {
+  const texts = [];
+  for (const c of allCards) {
+    if (c.customer?.name) texts.push({ text: c.customer.name, kind: 'name' });
+    for (const n of c.notes || []) texts.push({ text: n, kind: 'note' });
+    for (const it of c.items || []) for (const n of it?.notes || []) texts.push({ text: n, kind: 'note' });
+  }
+  if (shopInfo) for (const v of [shopInfo.name, shopInfo.listing?.areaName, shopInfo.listing?.address]) if (v) texts.push({ text: v, kind: 'name' });
+  clearTimeout(formsTimer);
+  askForms(texts).catch(() => false).then(() => { if (again > 0) formsTimer = setTimeout(() => wantForms(again - 1), 8000); });
 }
 
 function syncWords(rec) {
@@ -1517,7 +1560,9 @@ function syncWords(rec) {
 }
 
 let orderBack = 'home';
+let lastOrderId = null; // the order on show, for voice mode
 function openOrder(id) {
+  lastOrderId = id;
   if (screen && !['order', 'wrap', 'measure'].includes(screen)) orderBack = screen;
   else if (screen === 'wrap' || screen === 'measure') orderBack = 'home';
   pages.order(id);
@@ -1758,6 +1803,8 @@ const blobToDataURL = (blob) => new Promise((resolve) => { const r = new FileRea
 async function wrapSend() {
   const t = T();
   if (!shop) return;
+  // No number to send to: nothing is sent and nothing says "Sent" (voice mode asks for the number).
+  if (digits(card.customer?.phone).length !== 10) { wview?.wantPhone?.(); return 'no-phone'; }
   const rec0 = isFresh() ? currentRec : await save({ quiet: true, silentWarn: true });
   if (!rec0) return;
   const id = rec0.id;
@@ -1817,7 +1864,9 @@ function wire() {
   $('#nav').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tab]');
     if (!b) return;
-    if (b.dataset.tab === 'measure') unlockAudio();
+    // The round wave button: voice mode on and off (without voice mode, a new measurement as before).
+    if (b.dataset.tab === 'voice' && voice) { voice.tap(); return; }
+    if (b.dataset.tab === 'voice' || b.dataset.tab === 'measure') { unlockAudio(); goTab('measure'); return; }
     goTab(b.dataset.tab);
   });
   document.addEventListener('click', (e) => {
@@ -1901,7 +1950,6 @@ async function boot() {
     pick: (alts) => core.bestTranscript(alts, { garment: card.garment, filled: Object.keys(card.measurements || {}) }),
   }, { stream: cfg?.speech === 'elevenlabs' });
   player = createPlayer({ lang: clipLang, onStart: onClipStart, onEnd: onClipEnd });
-  pocket = createPocket({ label: () => T().pocket, onExit: () => {} });
   sync = createSync({
     store: db,
     core,
@@ -1917,6 +1965,7 @@ async function boot() {
     onShop: becomeShop,
     afterCreate: () => go('home'),
     afterSignIn: () => go('home'),
+    stepChanged: () => voice?.screenChanged(),
     lockShop: () => (shop ? { shopName: shop.shopName, pinCheck: shop.pinCheck ?? auth.loadPinCheck(shop.shopId) } : null),
     onUnlock: () => { markUnlocked(); go(resumeTo || 'home'); if (resumeTo === 'measure') { userPaused = true; renderBox(); renderAct(); } resumeTo = null; },
   };
@@ -1930,6 +1979,9 @@ async function boot() {
     measureFor: (c, garment = null, from = 'customer') => { unlockAudio(); startCard({ phone: c.phone, name: c.name }, { from, garment }); },
     saveShop, signOut: signOutHere, cycleLang, refreshShop, editCustomer,
     readBack: () => readBackOn, setReadBack,
+    // Voice mode's brain (model, fast, off): a row on the shop page while voice mode exists.
+    brain: () => voice?.brain || null,
+    cycleBrain: () => { const order = ['model', 'fast', 'off']; voice?.setBrain(order[(order.indexOf(voice.brain) + 1) % order.length]); },
     card: () => card, apply,
     editBill, changeStatus, markOpened, photosOf, lang: () => lang, freshen,
     botOn: () => Boolean(config?.bot), // an automatic WhatsApp sender is connected
@@ -2016,6 +2068,8 @@ async function boot() {
   freshen();
   auth.watchLock(showLock);
 
+  await setupVoice(cfg);
+
   // For checks in a test browser: the same path the recogniser uses (interim, then final words).
   globalThis.__tapetalk = {
     hear: (text, final = true) => (final ? heardFinal(text) : heardInterim(text)),
@@ -2033,5 +2087,200 @@ async function boot() {
   }
 }
 let resumeTo = null;
+
+/* ---------- voice mode: the whole app by voice (public/voice/driver.js) ---------- */
+async function setupVoice(cfg) {
+  const off = new URLSearchParams(location.search).get('agent') === '0'
+    || !cfg?.voiceAgent;
+  if (off || !listener) return;
+  let nums = null;
+  try { nums = await import('/core/numbers.js'); } catch { return; }
+  // In voice mode the one listener stays open across screens: only voice mode closes it.
+  const stopHere = listener.stop;
+  listener.stop = () => { if (!voice?.on) stopHere(); };
+  const ev = entry.voice;
+  voice = startVoice({
+    T, words: WORDS, lang: () => lang, screen: () => screen, listener, toast,
+    garments: core.GARMENTS, readPhoneWords: core.readPhoneWords,
+    card: () => card,
+    fieldLabel: (f, l) => core.FIELDS[f]?.label?.[l] || f,
+    garmentLabel: (g, l) => core.GARMENTS[g]?.label?.[l] || g || '',
+    numberWords: (v, l) => nums.numberToWords(v, l),
+    // A line that is only a number ("40", "saadhe chaalis"): its value, else null.
+    bareNumber: (text) => {
+      const toks = nums.tokenize(String(text || '').replace(/[.,!?।]+$/g, ''));
+      const r = toks.length ? nums.parseNumber(toks, 0) : null;
+      return r && r.next === toks.length && r.value > 0 ? r.value : null;
+    },
+    // A line that is only an amount ("barah sau", "1200 rupees"): its value, else null.
+    bareAmount: (text) => {
+      const toks = nums.tokenize(String(text || '').replace(/[.,!?।]+$/g, '').replace(/\b(rupees?|rs|rupaye|rupaiye)\b|रुपये|रुपए|₹/gi, ' '));
+      const r = toks.length ? nums.parseAmount(toks, 0) : null;
+      return r && r.next === toks.length && r.value > 0 ? r.value : null;
+    },
+    readBackOn: () => readBackOn,
+    // Today at a glance, for the welcome: orders due today (not yet delivered) and ready for pickup.
+    dayPicture: () => {
+      const today = ymd(new Date());
+      return {
+        dueToday: allCards.filter((r) => r.promisedDate === today && r.status !== 'delivered').length,
+        ready: allCards.filter((r) => r.status === 'ready').length,
+      };
+    },
+    // What the screen really shows, for the server (it answers free questions from this).
+    screenState: (scr) => voiceState(scr),
+    // "Sharma Tailors" -> "Sharma", for "Sharma ji".
+    shopJi: () => String(shownForm(shopInfo?.name || shop?.shopName || '', lang)).trim().split(/\s+/)[0] || '',
+    entryName: () => ($('#scr-c [data-f="name"]')?.value || '').trim(),
+    // A garment named in the line ("kurta", "कुर्ता"), else null.
+    garmentIn: (text) => {
+      const words = ` ${String(text || '').toLowerCase().replace(/[.,!?।]/g, ' ').replace(/\s+/g, ' ')} `;
+      for (const [id, g] of Object.entries(core.GARMENTS)) if ((g.synonyms || [id]).some((w) => words.includes(` ${w.toLowerCase()} `))) return id;
+      return null;
+    },
+    makeBill: () => finishGarment({ spoken: false }),
+    money: (n) => money(n),
+    total: () => core.moneyOf(card).total,
+    dateWords: (d, l) => new Date(`${d}T00:00:00`).toLocaleDateString(l === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'long' }),
+    unlock: () => { unlockAudio(); loadClips(clipLang()); },
+    stopListening: () => { stopHere(); hearing(false); setMic(micState); if (screen === 'measure') { renderBox(); renderAct(); } if (screen === 'wrap') wview?.micChanged(); },
+    entry: ev,
+    who: who.voice,
+    fill: (field, value) => {
+      if (screen === 'c') ev.c.fill(field, value);
+      else if (screen === 's') ev.s.fill(field, value);
+      else if (screen === 'p') ev.p.fill(field, value);
+      else if (screen === 'who') who.voice.fill(value);
+      else if (screen === 'shop' && ['name', 'areaName', 'upiId'].includes(field)) saveShop({ ...{ name: shopInfo?.name, areaName: shopInfo?.areaName, upiId: shopInfo?.upiId }, [field]: value });
+    },
+    // Measure: the parser path exactly as without voice mode; says whether it understood all of it.
+    measureHear: (text) => {
+      const before = sigOf();
+      const fired = session?.firedUpTo ?? 0;
+      const segs = session?.segments.length ?? 0;
+      if (userPaused) { userPaused = false; renderBox(); renderAct(); }
+      heardHere(text);
+      const s = session;
+      if (!s || s.segments.length === segs) return { understood: false, lost: '' };
+      const lost = s.last ? unusedPhrase(s, s.last.r, s.last.committedLength) : null;
+      const moved = sigOf() !== before || s.firedUpTo !== fired;
+      return { understood: moved && !lost, lost: lost?.text || '' };
+    },
+    wrapHear: (text) => Boolean(wview?.heard(String(text || ''), true)),
+    wrapInterim: (text) => wview?.heard(String(text || ''), false),
+    go: (n) => go(n),
+    goTab: (n) => goTab(n),
+    back: () => backStep(),
+    startMeasure: ({ name = '', phone = '', garment = null } = {}) => {
+      unlockAudio();
+      if (name || phone) startCard({ phone, name }, { from: 'who', garment });
+      else openWho();
+    },
+    apply: (actions) => apply(actions),
+    // Another garment on the order being wrapped up: added to the same card, then measured.
+    addItem: (g) => {
+      apply([{ type: 'garment', garment: g, add: true }]);
+      if (screen === 'wrap' && wrapFrom !== 'order' && !wview?.sent) wrapBack();
+    },
+    activeIndex: () => core.activeIndex(card),
+    unpricedIndex: () => { const i = core.itemsOf(card).findIndex((it) => it.price == null); return i < 0 ? core.activeIndex(card) : i; },
+    finishGarment: () => finishGarment({ spoken: true }),
+    openWrap: () => openWrap({ from: 'measure' }),
+    wrapSave: () => { busy = busy.then(wrapSave); return busy; },
+    sendReceipt: () => {
+      if (screen === 'wrap') { busy = busy.then(wrapSend).catch((err) => { console.error(err); toast(T().wrong); }); return busy; }
+      if (screen === 'order' && !/^\d{10}$/.test(allCards.find((c) => c.id === lastOrderId)?.customer?.phone ?? '')) return 'no-phone';
+      const id = (screen === 'order' ? lastOrderId : currentRec?.id);
+      return id ? sendReceipt(id) : null;
+    },
+    setStatus: (status) => { const id = (screen === 'order' ? lastOrderId : currentRec?.id); return id ? changeStatus(id, status) : null; },
+    editCard: () => { const id = (screen === 'order' ? lastOrderId : currentRec?.id); return id ? editCard(id) : null; },
+    // The order on show: its balance still owed (delivered orders only, as the "to collect" button).
+    balanceDue: () => {
+      const r = screen === 'order' ? allCards.find((c) => c.id === lastOrderId) : null;
+      return r && r.status === 'delivered' ? core.dueOf(r) ?? 0 : 0;
+    },
+    // The same as "Yes" on the "₹X to collect" sheet: the balance taken at the counter is recorded.
+    collectBalance: async () => {
+      const r = screen === 'order' ? allCards.find((c) => c.id === lastOrderId) : null;
+      const due = r && r.status === 'delivered' ? core.dueOf(r) ?? 0 : 0;
+      if (!(due > 0)) return 'nothing';
+      await changeStatus(r.id, 'delivered', { collected: (r.collected ?? 0) + due, send: false });
+      toast(T().od.paid(firstOf(r) || T().theCustomer, money(due), new Date().toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short' })));
+      return 'ok';
+    },
+    cardPhone: () => (digits(card?.customer?.phone).length === 10 ? digits(card.customer.phone) : ''),
+    setCardPhone: (d) => { if (wview?.setPhone) wview.setPhone(d); else apply([{ type: 'customer', phone: d }]); },
+    unpricedGarment: () => core.itemsOf(card).find((it) => it.price == null)?.garment || null,
+    wrapSent: () => screen === 'wrap' && Boolean(wview?.sent),
+    setReadBack: (on) => setReadBack(on),
+    signOut: () => signOutHere(),
+    setLang: (l) => setLang(l),
+    readBack: () => readBack(),
+    openOrderFor: (q) => {
+      const low = String(q).toLowerCase();
+      const d = digits(q);
+      // On the Customers list a name opens that customer's page.
+      if (screen === 'customers') {
+        const cu = customers.find((c) => (d.length >= 4 && digits(c.phone).includes(d)) || (low && matchForms(c.name || '', low)));
+        if (cu?.phone) { openCustomer(cu.phone); return; }
+      }
+      const fits = (c) => (d.length >= 4 && digits(c.customer?.phone).includes(d)) || matchForms(c.customer?.name || '', low);
+      // An order still open (not delivered) first: that is the one being asked about.
+      const hit = allCards.find((c) => c.status !== 'delivered' && fits(c)) || allCards.find(fits);
+      if (hit) openOrder(hit.id);
+    },
+    pickCustomer: (i) => who.voice.pick(i),
+  });
+  document.body.classList.add('has-voice');
+  entry.refresh();
+  who.refresh();
+  if (screen === 'shop') renderScreen();
+  globalThis.__voiceInject = (text) => voice.inject(text);
+}
+
+// The data behind the screen, for the voice agent: the shop, the card being made, the customer's
+// past orders, the list on show. Kept under 6000 characters (lists are cut first).
+function voiceState(scr) {
+  // balance: what is still owed (advance, money collected and paid online all taken off).
+  const money = (r) => { try { const m = core.moneyOf(r); return { total: m.total ?? null, advance: r.advance ?? null, balance: core.dueOf(r) ?? null }; } catch { return {}; } };
+  const short = (r) => ({
+    name: r.customer?.name || '', phone: r.customer?.phone || '', garments: core.itemsOf(r).map((it) => it.garment),
+    status: r.status, due: r.promisedDate || null, ...money(r),
+  });
+  const out = {
+    today: ymd(new Date()), lang, readBack: readBackOn, brain: voice?.brain || null,
+    shop: { name: shopInfo?.name || shop?.shopName || '', area: shopInfo?.listing?.areaName || '' },
+  };
+  if (['measure', 'wrap', 'who'].includes(scr) && card) {
+    out.card = {
+      customer: { name: card.customer?.name || '', phone: card.customer?.phone || '' },
+      unit: card.unit || 'in', notes: card.notes || [], date: card.deliveryDate || null, ...money(card),
+      garments: core.itemsOf(card).map((it) => ({
+        garment: it.garment, qty: it.qty ?? 1, price: it.price ?? null, sizes: it.measurements,
+        missing: fieldsOf(it.garment).filter((f) => typeof it.measurements?.[f] !== 'number'),
+      })),
+    };
+    const phone = digits(card.customer?.phone);
+    if (phone) {
+      out.customerPast = allCards.filter((r) => digits(r.customer?.phone) === phone && r.id !== currentRec?.id).slice(0, 5)
+        .map((r) => ({ ...short(r), sizes: core.itemsOf(r).map((it) => ({ garment: it.garment, sizes: it.measurements })) }));
+    }
+  }
+  if (scr === 'order' && lastOrderId) {
+    const r = allCards.find((c) => c.id === lastOrderId);
+    if (r) out.order = { ...short(r), notes: r.notes || [], sizes: core.itemsOf(r).map((it) => ({ garment: it.garment, sizes: it.measurements, price: it.price ?? null })) };
+  }
+  if (['home', 'orders', 'order', 'customer', 'measure', 'who'].includes(scr)) {
+    const open = allCards.filter((r) => r.status !== 'delivered');
+    out.orders = [...open, ...allCards.filter((r) => r.status === 'delivered')].slice(0, 30).map(short);
+  }
+  if (scr === 'customers' || scr === 'customer') out.customers = customers.slice(0, 30).map((c) => ({ name: c.name || '', phone: c.phone, lastSeen: c.lastSeen || null }));
+  let json = JSON.stringify(out);
+  for (const key of ['customers', 'orders', 'customerPast']) {
+    while (json.length > 5800 && out[key]?.length) { out[key].pop(); json = JSON.stringify(out); }
+  }
+  return out;
+}
 
 boot();
